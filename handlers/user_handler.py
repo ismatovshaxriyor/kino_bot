@@ -3,6 +3,7 @@ from telegram.ext import ContextTypes
 
 from database import Genre, Movie, User
 from utils.decorators import channel_subscription_required, user_registered_required
+from utils.movie_card import movie_button_text
 
 
 async def get_genre_keyboard():
@@ -51,11 +52,7 @@ async def get_movies_keyboard(movies, page: int, total_pages: int, filter_type: 
     btns = []
 
     for movie in movies:
-        rating = f"⭐ {movie.average_rating}" if movie.rating_count > 0 else ""
-        btns.append([InlineKeyboardButton(
-            f"🎬 {movie.movie_name} ({movie.movie_year or '?'}) {rating}",
-            callback_data=f"umovie_{movie.movie_id}"
-        )])
+        btns.append([InlineKeyboardButton(movie_button_text(movie), callback_data=f"umovie_{movie.movie_id}")])
 
     # Pagination tugmalari
     nav_row = []

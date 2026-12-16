@@ -23,6 +23,12 @@ class Movie(models.Model):
     file_id = fields.TextField(null=True)
     poster_file_id = fields.TextField(null=True)
     watch_url = fields.TextField(null=True)
+    # "Qolgan qismlari" havolasi (masalan, kanal posti). Ixtiyoriy: faqat ✏️ Tahrirlash orqali qo'shiladi.
+    # Bazaga ustun init_db.ensure_schema() orqali qo'shiladi (migratsiyasiz serverlar uchun).
+    parts_link = fields.TextField(null=True)
+    # "📺 Serial" bo'limida chiqadimi? Faqat ✏️ Tahrirlash orqali belgilanadi (ota-kino uchun).
+    # Ustun init_db.ensure_schema() orqali qo'shiladi; birinchi marta qismli kinolar avtomatik belgilanadi.
+    is_series = fields.BooleanField(default=False)
     # Root kino "link asosidagi serial"mi? (rasm ixtiyoriy bo'lgani uchun
     # poster_file_id mavjudligiga tayanib bo'lmaydi — aniq belgi kerak)
     is_linked_series = fields.BooleanField(default=False)

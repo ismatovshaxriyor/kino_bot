@@ -9,7 +9,7 @@ from database import User, Movie, UserMovieHistory
 from utils import error_notificator
 from utils.settings import MOVIES_PER_PAGE
 from utils.decorators import channel_subscription_required, user_registered_required
-from utils.movie_card import build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
+from utils.movie_card import movie_button_text, build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
 from utils.search import search_movies
 
 DAILY_LIMIT = 3
@@ -71,11 +71,7 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Tugmalar
         btns = []
         for movie in movies:
-            rating = f"⭐ {movie.average_rating}" if movie.rating_count > 0 else ""
-            btns.append([InlineKeyboardButton(
-                f"🎬 {movie.movie_name} ({movie.movie_year or '?'}) {rating}",
-                callback_data=f"umovie_{movie.movie_id}"
-            )])
+            btns.append([InlineKeyboardButton(movie_button_text(movie), callback_data=f"umovie_{movie.movie_id}")])
 
         # Pagination
         if total_pages > 1:

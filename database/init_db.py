@@ -75,6 +75,29 @@ async def ensure_schema():
     except Exception as e:
         logger.warning("⚠️ channels.invite_link ustunini tekshirishda xato: %s", e)
 
+    try:
+        exists = await conn.execute_query_dict(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'movie' AND column_name = 'is_series'"
+        )
+        if not exists:
+            await conn.execute_query('ALTER TABLE "movie" ADD COLUMN "is_series" BOOLEAN NOT NULL DEFAULT FALSE;')
+            # Faqat ustun YANGI yaratilganda (bir marta): qismli ota-kinolar serial deb belgilanadi.
+            # Keyingi ishga tushirishlarda tegilmaydi, shuning uchun admin olib tashlagan belgi qaytib kelmaydi.
+            await conn.execute_query(
+                'UPDATE "movie" SET "is_series" = TRUE WHERE "parent_movie_id" IS NULL AND EXISTS '
+                '(SELECT 1 FROM "movie" c WHERE c."parent_movie_id" = "movie"."movie_id")'
+            )
+            logger.info("✅ movie.is_series ustuni yaratildi va qismli kinolar belgilandi")
+    except Exception as e:
+        logger.warning("⚠️ movie.is_series ustunini tekshirishda xato: %s", e)
+
+    try:
+        await conn.execute_query('ALTER TABLE "movie" ADD COLUMN IF NOT EXISTS "parts_link" TEXT;')
+        logger.info("✅ movie.parts_link ustuni tekshirildi/yaratildi")
+    except Exception as e:
+        logger.warning("⚠️ movie.parts_link ustunini tekshirishda xato: %s", e)
+
 
 async def post_init(application):
     await init_db()

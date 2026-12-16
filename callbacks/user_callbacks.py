@@ -14,6 +14,7 @@ from utils.settings import MOVIES_PER_PAGE, ADMIN_ID, MANAGER_ID
 from utils.decorators import user_registered_required
 from utils.error_notificator import error_notificator
 from utils.movie_card import (
+    movie_button_text,
     build_movie_card,
     build_parts_list_card,
     get_child_parts,
@@ -127,6 +128,9 @@ async def get_movies_by_filter(filter_type: str, filter_value: str, page: int = 
         movies_query = Movie.filter(movie_genre=genre, parent_movie=None)
     elif filter_type == "year":
         movies_query = Movie.filter(movie_year=int(filter_value), parent_movie=None)
+    elif filter_type == "series":
+        # Barqaror sahifalash uchun tartib shart (yangilari birinchi)
+        movies_query = Movie.filter(is_series=True, parent_movie=None).order_by("-created_at", "-movie_id")
     else:
         return [], 0, 0
 
@@ -142,9 +146,7 @@ async def get_movies_keyboard(movies, page: int, total_pages: int, filter_type: 
     btns = []
 
     for movie in movies:
-        rating = f"⭐ {movie.average_rating}" if movie.rating_count > 0 else ""
-        text = f"🎬 {movie.movie_name} ({movie.movie_year or '?'}) {rating}"
-        btns.append([InlineKeyboardButton(text, callback_data=f"umovie_{movie.movie_id}")])
+        btns.append([InlineKeyboardButton(movie_button_text(movie), callback_data=f"umovie_{movie.movie_id}")])
 
     # Pagination tugmalari
     nav_row = []
@@ -231,6 +233,8 @@ async def user_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             title = f"🎭 <b>{genre.name if genre else 'Janr'}</b> janridagi kinolar:"
         elif filter_type == "year":
             title = f"📅 <b>{filter_value}</b> yildagi kinolar:"
+        elif filter_type == "series":
+            title = "📺 <b>Seriallar</b>"
         else:
             title = f"🔍 <b>\"{filter_value}\"</b> bo'yicha natijalar:"
 

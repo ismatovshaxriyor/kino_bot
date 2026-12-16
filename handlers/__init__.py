@@ -9,6 +9,13 @@ from .user_handler import (
     referral_handler
 )
 from .history_handler import history_handler
+from .menu_handler import (
+    movies_menu_handler,
+    cabinet_menu_handler,
+    back_to_main_handler,
+    serial_handler,
+    my_stats_handler,
+)
 from .top_handler import top_handler
 from .inline_query_handler import inline_query_handler, inline_movie_command_handler
 from .join_request_handler import channel_join_request_handler, channel_chat_member_handler

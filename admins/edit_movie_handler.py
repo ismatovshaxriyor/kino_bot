@@ -4,6 +4,7 @@ from telegram.ext import ContextTypes, ConversationHandler, CallbackQueryHandler
 from database import Countries, Genre, LanguageEnum, Movie, QualityEnum, DEFAULT_LANGUAGE
 from utils.decorators import admin_required
 from utils import error_notificator, get_movies_page
+from utils.movie_card import parse_parts_link
 from admins.movie_handlers import get_movies_keyboard
 
 SELECTING_ACTION, WAITING_INPUT, SELECTING_PART_ACTION, \
@@ -11,7 +12,7 @@ WAITING_PART_YEAR, WAITING_PART_DESC, WAITING_PART_DURATION, \
 SELECTING_PART_QUALITY = range(7)
 EDIT_MENU_PATTERN = (
     r"^(cancel_edit$|delete_confirm$|delete_yes$|delete_no$|"
-    r"edit_field_(name|year|code|duration|genres|countries|quality|lang|desc|file|parts)$|"
+    r"edit_field_(name|year|code|duration|genres|countries|quality|lang|desc|link|series|file|parts)$|"
     r"set_quality_|set_lang_|"
     r"edit_genre_toggle_|edit_country_toggle_|"
     r"edit_genre_confirm$|edit_country_confirm$|"
@@ -152,6 +153,8 @@ async def start_edit_movie(update: Update, context: ContextTypes.DEFAULT_TYPE, m
     movie_genres = await movie.movie_genre.all().order_by('name')
     movie_countries = await movie.movie_country.all().order_by('name')
 
+    series_label = "✅ Ha" if movie.is_series else "❌ Yo'q"
+
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton(f"📝 Nomi: {movie.movie_name[:20]}...", callback_data="edit_field_name")],
         [InlineKeyboardButton(f"📅 Yil: {movie.movie_year or '-'}", callback_data="edit_field_year"),
@@ -164,6 +167,9 @@ async def start_edit_movie(update: Update, context: ContextTypes.DEFAULT_TYPE, m
          InlineKeyboardButton(f"🗣 Til: {movie.movie_language.value if movie.movie_language else '-'}", callback_data="edit_field_lang")],
 
         [InlineKeyboardButton("📝 Tavsifni o'zgartirish", callback_data="edit_field_desc")],
+        [InlineKeyboardButton(f"🔗 Qolgan qismlari havolasi{' ✅' if movie.parts_link else ''}", callback_data="edit_field_link")],
+        *([[InlineKeyboardButton(f"📺 Serial: {series_label}", callback_data="edit_field_series")]]
+          if not movie.parent_movie_id else []),
         [InlineKeyboardButton("🎥 Video almashtirish", callback_data="edit_field_file")],
 
         [InlineKeyboardButton(f"🎬 Qismlar: {await Movie.filter(parent_movie=movie).count()} ta", callback_data="edit_field_parts")],
@@ -265,6 +271,15 @@ async def select_field_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
     if data == "delete_no":
         movie_id = context.user_data.get('edit_movie_id')
+        return await start_edit_movie(update, context, movie_id=movie_id)
+
+    # 📺 Serial belgisini almashtirish (bo'lim: foydalanuvchi menyusidagi "📺 Serial")
+    if data == "edit_field_series":
+        movie_id = context.user_data.get('edit_movie_id')
+        movie = await Movie.get_or_none(movie_id=movie_id)
+        if movie:
+            movie.is_series = not movie.is_series
+            await movie.save(update_fields=["is_series"])
         return await start_edit_movie(update, context, movie_id=movie_id)
 
     if data == "edit_field_genres":
@@ -500,6 +515,7 @@ async def select_field_callback(update: Update, context: ContextTypes.DEFAULT_TY
         'edit_field_code': 'Kodi (Dublicate bo\'lmasligi kerak)',
         'edit_field_duration': 'Davomiylik (daqiqada)',
         'edit_field_desc': 'Tavsif',
+        'edit_field_link': 'Qolgan qismlari havolasi',
     }
 
     field_name = field_map.get(data)
@@ -509,6 +525,14 @@ async def select_field_callback(update: Update, context: ContextTypes.DEFAULT_TY
     context.user_data['edit_field'] = data
 
     prompt_text = f"✍️ <b>Yangi {field_name}ni kiriting:</b>\n\n(Bekor qilish uchun /cancel bosing)"
+    if data == 'edit_field_link':
+        prompt_text = (
+            "🔗 <b>\"Qolgan qismlari\" havolasini yuboring:</b>\n\n"
+            "Masalan: <code>https://t.me/kanal/123</code>\n"
+            "Kartada bosiladigan <b>Qolgan qismlari</b> yozuvi bo'lib chiqadi.\n"
+            "Havolani olib tashlash uchun <code>-</code> yuboring.\n\n"
+            "(Bekor qilish uchun /cancel bosing)"
+        )
     if query.message.caption:
         await query.edit_message_caption(
             caption=prompt_text,
@@ -587,6 +611,12 @@ async def receive_new_value(update: Update, context: ContextTypes.DEFAULT_TYPE):
             movie.movie_duration = int(new_value)
         elif edit_field == 'edit_field_desc':
             movie.movie_description = new_value
+        elif edit_field == 'edit_field_link':
+            try:
+                movie.parts_link = parse_parts_link(new_value)
+            except ValueError as e:
+                await show_error(str(e))
+                return WAITING_INPUT
         elif edit_field in ('edit_field_file', 'add_part_file'):
             await show_error("⚠️ Iltimos, video yuboring! Matn qabul qilinmaydi.")
             return WAITING_INPUT

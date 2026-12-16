@@ -4,7 +4,7 @@ Ilgari bir xil "kino kartasi" mantig'i bir nechta joyda (user_callbacks,
 common_handler) nusxalangan edi. Endi hammasi shu modulda — bitta manba.
 """
 from html import escape
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -14,6 +14,10 @@ from utils.settings import ADMIN_ID, MANAGER_ID
 
 # Caption ichidagi tavsif uchun maksimal uzunlik
 DESC_LIMIT = 400
+# Shundan uzun tavsif bukiladigan iqtibosga (expandable blockquote) o'raladi: katta shriftli ekranlarda
+# post juda uzun bo'lib ketmasin, kerak bo'lsa foydalanuvchi o'zi ochib o'qiydi. Qisqasi oddiy qoladi.
+DESC_EXPAND_FROM = 200
+PARTS_LINK_MAX = 500
 
 # Ma'lumot yo'q bo'lganda ko'rsatiladigan matn
 UNKNOWN = "Noma'lum"
@@ -28,6 +32,44 @@ def is_privileged(user, user_id: int) -> bool:
     if user is not None and user.user_type == USER_TYPE.ADMIN:
         return True
     return user_id in (ADMIN_ID, MANAGER_ID)
+
+
+def parse_parts_link(text: str) -> str | None:
+    """Admin kiritgan "qolgan qismlari" havolasini tekshirib, tozalab qaytaradi.
+
+    "-" yoki "." — havolani olib tashlash (None). "t.me/..." boshiga https:// qo'shiladi.
+    Noto'g'ri bo'lsa ValueError (xabari adminga ko'rsatiladi).
+    """
+    value = (text or "").strip()
+    if value in ("-", "."):
+        return None
+    if value.lower().startswith("t.me/"):
+        value = "https://" + value
+    if not value.lower().startswith(("http://", "https://")) or any(ch.isspace() for ch in value):
+        raise ValueError("Havola https:// yoki t.me/ bilan boshlanishi va bo'sh joysiz bo'lishi kerak.")
+    if urlparse(value).netloc == "":
+        raise ValueError("Havolada sayt manzili topilmadi.")
+    if len(value) > PARTS_LINK_MAX:
+        raise ValueError(f"Havola juda uzun (ko'pi bilan {PARTS_LINK_MAX} belgi).")
+    return value
+
+
+def part_prefix(movie: Movie) -> str:
+    """Qism bo'lsa "7-qism · " (ota-kino bo'lmasa bo'sh).
+
+    Qismlar ko'pincha bir xil nom bilan chiqadi (masalan, 8 ta "Saraning San'ati"), shuning uchun ro'yxatda
+    qaysi biri qaysi qism ekanini faqat raqam ajratadi. Telegram uzun tugma matnini OXIRIDAN kesadi,
+    shu sabab raqam boshiga qo'yiladi.
+    """
+    if movie.parent_movie_id and movie.part_number:
+        return f"{movie.part_number}-qism · "
+    return ""
+
+
+def movie_button_text(movie: Movie) -> str:
+    """Kinolar ro'yxati (qidiruv, tarix, sahifalash) tugmasi matni — yagona format."""
+    rating = f" ⭐ {movie.average_rating}" if movie.rating_count > 0 else ""
+    return f"🎬 {part_prefix(movie)}{movie.movie_name} ({movie.movie_year or '?'}){rating}"
 
 
 async def get_child_parts(movie: Movie) -> list[Movie]:
@@ -54,11 +96,17 @@ async def movie_caption(movie: Movie) -> str:
         f"⭐ <b>Reyting:</b> {movie.average_rating}/5 ({movie.rating_count} ovoz)\n"
     )
 
+    if movie.parts_link:
+        caption += f'\n🔗 <a href="{escape(movie.parts_link)}">Qolgan qismlari</a>\n'
+
     if movie.movie_description:
         desc = movie.movie_description[:DESC_LIMIT]
         if len(movie.movie_description) > DESC_LIMIT:
             desc += "..."
-        caption += f"\n📝 <b>Tavsif:</b> {escape(desc)}\n"
+        if len(desc) > DESC_EXPAND_FROM:
+            caption += f"\n📝 <b>Tavsif:</b>\n<blockquote expandable>{escape(desc)}</blockquote>\n"
+        else:
+            caption += f"\n📝 <b>Tavsif:</b> {escape(desc)}\n"
 
     if movie.movie_code:
         caption += f"\n📥 <b>Kod:</b> <code>{movie.movie_code}</code>"

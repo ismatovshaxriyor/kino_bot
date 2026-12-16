@@ -79,7 +79,9 @@ async def _search_movie_ids_db(query: str, *, limit: int, offset: int) -> tuple[
         ORDER BY
             (uz_normalize(m.movie_name) ILIKE '%%' || uz_normalize(%s) || '%%') DESC,
             similarity(uz_normalize(m.movie_name), uz_normalize(%s)) DESC,
-            m.movie_name ASC
+            m.movie_name ASC,
+            m.part_number ASC NULLS FIRST,
+            m.movie_id ASC
         LIMIT %s OFFSET %s
         """,
         [query, query, SIMILARITY_THRESHOLD, query, query, limit, offset],

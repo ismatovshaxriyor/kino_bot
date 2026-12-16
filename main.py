@@ -1,4 +1,5 @@
 import logging
+import re
 
 from admins import get_channels
 from telegram.ext import (
@@ -12,6 +13,10 @@ from callbacks import *
 from admins import *
 from database import post_init
 from utils import ADMIN_ID, BOT_TOKEN, apply_redis_patch
+from utils import (
+    BTN_MOVIES, BTN_SERIAL, BTN_CABINET, BTN_BACK_MAIN, BTN_MY_STATS, BTN_HISTORY,
+    BTN_BY_NAME, BTN_BY_GENRE, BTN_BY_YEAR, BTN_TOP, BTN_AI, BTN_REFERRAL,
+)
 from services.panel import panel_handler
 from services.server_monitor import server_status_handler, register_monitor_jobs
 from services.shutdown_mode import (
@@ -107,12 +112,19 @@ def main():
     bot.add_handler(MessageHandler(filters.Regex(r"🔙 Ortga") & private_filter, admin_back_handler))
 
     # User handlers - Only Private
-    bot.add_handler(MessageHandler(filters.Regex(r"🔍 Nomi bo'yicha") & private_filter, search_by_name_handler))
-    bot.add_handler(MessageHandler(filters.Regex(r"🎭 Janr bo'yicha") & private_filter, search_by_genre_handler))
-    bot.add_handler(MessageHandler(filters.Regex(r"📅 Yil bo'yicha") & private_filter, search_by_year_handler))
-    bot.add_handler(MessageHandler(filters.Regex(r"🏆 Top kinolar") & private_filter, top_handler))
-    bot.add_handler(MessageHandler(filters.Regex(r"🤖 AI yordamchi") & private_filter, ai_assistant_handler))
-    bot.add_handler(MessageHandler(filters.Regex(r"🤝 Do'stlarni taklif qilish") & private_filter, referral_handler))
+    # Asosiy menyu (🍿 Kinolar / 📺 Serial / 👤 Kabinet) va ichki menyular — tugma matnlari utils/user_btns.py da
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_MOVIES)) & private_filter, movies_menu_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_SERIAL)) & private_filter, serial_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_CABINET)) & private_filter, cabinet_menu_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_BACK_MAIN)) & private_filter, back_to_main_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_MY_STATS)) & private_filter, my_stats_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_HISTORY)) & private_filter, history_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_BY_NAME)) & private_filter, search_by_name_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_BY_GENRE)) & private_filter, search_by_genre_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_BY_YEAR)) & private_filter, search_by_year_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_TOP)) & private_filter, top_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_AI)) & private_filter, ai_assistant_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_REFERRAL)) & private_filter, referral_handler))
 
     bot.add_handler(MessageHandler(filters.Document.ALL & ~filters.FORWARDED & private_filter, restore_receive_file_handler))
     bot.add_handler(MessageHandler((filters.TEXT | filters.FORWARDED) & ~filters.COMMAND & private_filter, message_handler))

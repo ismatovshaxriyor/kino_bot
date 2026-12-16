@@ -3,19 +3,50 @@ from telegram import KeyboardButton, ReplyKeyboardMarkup
 from .settings import ADMIN_ID, MANAGER_ID
 
 
+# DIQQAT: bu matnlar main.py dagi admin tugmalari (🎬 Kinolar, 📊 Statistika, 🔙 Ortga ...) regex'lari bilan
+# to'qnashmasligi kerak — aks holda foydalanuvchi bosganda admin handleri ishga tushadi (tests/test_menu.py tekshiradi).
+BTN_MOVIES = "🍿 Kinolar"
+BTN_SERIAL = "📺 Serial"
+BTN_CABINET = "👤 Kabinet"
+BTN_MY_STATS = "📈 Mening statistikam"
+BTN_HISTORY = "📜 Tarix"
+BTN_BACK_MAIN = "🏠 Asosiy menyu"
+BTN_BY_NAME = "🔍 Nomi bo'yicha"
+BTN_BY_GENRE = "🎭 Janr bo'yicha"
+BTN_BY_YEAR = "📅 Yil bo'yicha"
+BTN_TOP = "🏆 Top kinolar"
+BTN_AI = "🤖 AI yordamchi"
+BTN_REFERRAL = "🤝 Do'stlarni taklif qilish"
+
+# Asosiy menyu
 user_btns = [
-    [
-        KeyboardButton("🎭 Janr bo'yicha"),
-        KeyboardButton("📅 Yil bo'yicha"),
-    ],
-    [
-        KeyboardButton("🏆 Top kinolar"),
-        KeyboardButton("🤖 AI yordamchi")
-    ],
-    [
-        KeyboardButton("🤝 Do'stlarni taklif qilish"),
-    ],
+    [KeyboardButton(BTN_MOVIES), KeyboardButton(BTN_SERIAL)],
+    [KeyboardButton(BTN_CABINET)],
 ]
+
+# 🍿 Kinolar ichki menyusi
+movies_menu_btns = [
+    [KeyboardButton(BTN_BY_YEAR), KeyboardButton(BTN_BY_GENRE)],
+    [KeyboardButton(BTN_TOP), KeyboardButton(BTN_BY_NAME)],
+    [KeyboardButton(BTN_BACK_MAIN)],
+]
+
+# 👤 Kabinet ichki menyusi
+cabinet_btns = [
+    [KeyboardButton(BTN_MY_STATS), KeyboardButton(BTN_HISTORY)],
+    [KeyboardButton(BTN_AI)],
+    [KeyboardButton(BTN_REFERRAL)],
+    [KeyboardButton(BTN_BACK_MAIN)],
+]
+
+
+def movies_menu_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(movies_menu_btns, resize_keyboard=True, one_time_keyboard=False)
+
+
+def cabinet_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(cabinet_btns, resize_keyboard=True, one_time_keyboard=False)
+
 
 async def get_user_keyboard(user_id: int) -> ReplyKeyboardMarkup:
     """Oddiy foydalanuvchi klaviaturasi — admin/manager bo'lsa "🔐 Admin panel" tugmasi bilan.

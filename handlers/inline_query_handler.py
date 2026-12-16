@@ -12,7 +12,7 @@ from telegram.ext import ContextTypes
 from database import Movie, User, UserMovieHistory
 from utils import INLINE_THUMB_URL
 from utils.decorators import channel_subscription_required, user_registered_required
-from utils.movie_card import build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
+from utils.movie_card import part_prefix, build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
 from utils.search import search_movies
 
 
@@ -33,7 +33,7 @@ async def _answer_inline_query_safely(query, results, cache_time: int = 30) -> N
 
 
 def _to_result(movie: Movie) -> InlineQueryResultArticle:
-    title = f"{movie.movie_name} ({movie.movie_year or '?'})"
+    title = f"{part_prefix(movie)}{movie.movie_name} ({movie.movie_year or '?'})"
     desc_rating = f"{movie.average_rating}/5" if movie.rating_count > 0 else "N/A"
 
     # O'ziga xos nom bergan qismlar (utils/search.py) movie_code'ga ega emas
