@@ -6,7 +6,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from database import Movie, PremiumOrder, PremiumPlan, PremiumSettings, User
+from database import PremiumOrder, PremiumPlan, PremiumSettings, User
+from services.catalog_stats import format_catalog, get_catalog_stats
 from services.premium import (
     format_minutes, format_price, format_until, is_premium, minutes_left, start_trial, user_label,
 )
@@ -210,19 +211,13 @@ async def free_group_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
         logger.warning("Bepul guruh a'zolari sonini olib bo'lmadi: %s", e)
         members = None
 
-    movies = await Movie.filter(parent_movie=None).count()
-    series = await Movie.filter(parent_movie=None, is_series=True).count()
-    lines = [f"🆓 <b>{escape(settings.free_chat_title or 'Bepul guruh')}</b>", ""]
-    if members is not None:
-        lines.append(f"👥 A'zolar: <b>{members}</b>")
-    lines += [f"🎬 Botdagi kinolar: <b>{movies}</b>", f"📺 Shundan seriallar: <b>{series}</b>"]
-
+    text = format_catalog(settings.free_chat_title or "Bepul guruh", members, await get_catalog_stats())
     rows = []
     if settings.free_chat_link:
         rows.append([InlineKeyboardButton("🚪 Guruhga kirish", url=settings.free_chat_link)])
     if settings.enabled:
         rows.append([InlineKeyboardButton("💎 Premiumga o'tish", callback_data="prem_open")])
-    await update.message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(rows) if rows else None, parse_mode="HTML")
+    await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(rows) if rows else None, parse_mode="HTML")
 
 
 async def _contact_reply(update, context, text: str) -> None:
