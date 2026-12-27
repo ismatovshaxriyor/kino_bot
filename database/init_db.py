@@ -98,6 +98,17 @@ async def ensure_schema():
     except Exception as e:
         logger.warning("⚠️ movie.parts_link ustunini tekshirishda xato: %s", e)
 
+    try:
+        # Taklif qilinganlarni sanash (Statistika, Taklif qilish) butun "user" jadvalini o'qimasligi uchun.
+        # Qisman indeks: taklif bilan kelganlar oz, qolgan qatorlar indeksga kirmaydi.
+        await conn.execute_query(
+            'CREATE INDEX IF NOT EXISTS "idx_user_referred_by" ON "user" ("referred_by_id") '
+            'WHERE "referred_by_id" IS NOT NULL;'
+        )
+        logger.info("✅ user.referred_by_id indeksi tekshirildi/yaratildi")
+    except Exception as e:
+        logger.warning("⚠️ user.referred_by_id indeksini yaratishda xato: %s", e)
+
 
 async def post_init(application):
     await init_db()

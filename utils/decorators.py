@@ -1,6 +1,7 @@
 import asyncio
 from functools import wraps
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 from utils import MANAGER_ID, ADMIN_ID
 
@@ -27,68 +28,88 @@ def admin_required(func):
     return wrapper
 
 
+async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TYPE, *,
+                                resume: str | None = None, action: str = "Botdan foydalanish") -> bool:
+    """
+    Foydalanuvchi barcha majburiy kanallarga a'zo bo'lsa True qaytaradi.
+    A'zo bo'lmasa kanallar ro'yxatini ko'rsatadi va False qaytaradi (chaqiruvchi to'xtashi kerak).
+
+    Tekshiruv "kechiktirilgan": u faqat kinoni ochish va AI kabi nuqtalarda chaqiriladi,
+    menyu va ro'yxatlar tekshiruvsiz ishlaydi.
+    resume — kino argumenti ("41", "movie_41" yoki "part_<id>"): a'zo bo'lgach "✅ Tekshirish"
+    bosilganda shu kino o'zi ochiladi.
+    """
+    from utils.cache import get_channels
+    from utils.checker import is_user_subscribed
+
+    # Oldingi to'silgan urinishdan qolgan kino endi eskirgan: "✅ Tekshirish" faqat oxirgi so'ralganini ochsin
+    context.user_data.pop('pending_movie', None)
+
+    user_id = update.effective_user.id
+    channels = await get_channels()
+
+    if not channels:
+        # Kanallar yo'q bo'lsa, tekshiruvsiz o'tkazish
+        return True
+
+    # Admin yoki managerlar majburiy a'zolik tekshiruvidan ozod
+    if user_id in (ADMIN_ID, MANAGER_ID):
+        return True
+    from database import User
+    from database.user_model import USER_TYPE
+    user = await User.get_or_none(telegram_id=user_id)
+    if user and user.user_type == USER_TYPE.ADMIN:
+        return True
+
+    # Har bir kanal uchun Telegram API so'rovi tarmoq orqali ketadi —
+    # ketma-ket (sequential) tekshirish kanallar soni ortgani sayin har
+    # bir foydalanuvchi amalini chiziqli sekinlashtiradi. Parallel
+    # yuborib, eng sekin so'rov vaqtigacha kutamiz (N marta emas, 1 marta).
+    membership_results = await asyncio.gather(*(
+        is_user_subscribed(context.bot, user_id, channel)
+        for channel in channels
+    ))
+    not_subscribed = [
+        channel for channel, is_member in zip(channels, membership_results) if not is_member
+    ]
+    if not not_subscribed:
+        return True
+
+    # A'zo bo'lmagan kanallar (+ tekshirilmaydigan botlar) ro'yxatini ko'rsatish
+    from utils.checker import is_bot_entry, subscription_rows
+    keyboard = InlineKeyboardMarkup(await subscription_rows(context.bot, channels, not_subscribed))
+    bot_hint = ("\n🤖 <i>Bot bo'lsa, unga o'tib /start bosing.</i>\n"
+                if any(is_bot_entry(ch) for ch in channels) else "")
+
+    chat = update.effective_chat
+    if chat is None:
+        return False
+    if resume is not None:
+        context.user_data['pending_movie'] = resume
+    if update.callback_query:
+        try:
+            await update.callback_query.answer()
+        except TelegramError:
+            pass  # allaqachon javoblangan yoki tarmoq xatosi — so'rov xabari baribir yuborilsin
+    # update.message tahrirlangan xabar va callback'larda None bo'ladi — chat_id orqali yuboramiz
+    await context.bot.send_message(
+        chat_id=chat.id,
+        text=f"⚠️ <b>{action} uchun quyidagi kanallarga a'zo bo'ling:</b>\n\n"
+             "<i>(Agar kanal yoki guruh yopiq bo'lsa, unga qo'shilish so'rovi yuboring)</i>\n"
+             f"{bot_hint}\n"
+             "A'zo bo'lgach yoki so'rov yuborgach, pastdagi <b>\"✅ Tekshirish\"</b> tugmasini bosing.",
+        reply_markup=keyboard,
+        parse_mode="HTML",
+    )
+    return False
+
+
 def channel_subscription_required(func):
-    """
-    Foydalanuvchining barcha kanallarga a'zo ekanligini tekshiruvchi decorator.
-    Agar a'zo bo'lmasa, kanallar ro'yxatini ko'rsatadi.
-    """
+    """Funksiya boshida ensure_channel_access() ni chaqiruvchi decorator (hozir faqat AI yordamchi uchun)."""
     @wraps(func)
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE, *args, **kwargs):
-        from utils.cache import get_channels
-        from utils.checker import is_user_subscribed
-
-        user_id = update.effective_user.id
-        channels = await get_channels()
-
-        if not channels:
-            # Kanallar yo'q bo'lsa, tekshiruvsiz o'tkazish
-            return await func(update, context, *args, **kwargs)
-
-        # Admin yoki managerlar majburiy a'zolik tekshiruvidan ozod
-        if user_id in (ADMIN_ID, MANAGER_ID):
-            return await func(update, context, *args, **kwargs)
-        from database import User
-        from database.user_model import USER_TYPE
-        user = await User.get_or_none(telegram_id=user_id)
-        if user and user.user_type == USER_TYPE.ADMIN:
-            return await func(update, context, *args, **kwargs)
-
-        # Har bir kanal uchun Telegram API so'rovi tarmoq orqali ketadi —
-        # ketma-ket (sequential) tekshirish kanallar soni ortgani sayin har
-        # bir foydalanuvchi amalini chiziqli sekinlashtiradi. Parallel
-        # yuborib, eng sekin so'rov vaqtigacha kutamiz (N marta emas, 1 marta).
-        membership_results = await asyncio.gather(*(
-            is_user_subscribed(context.bot, user_id, channel)
-            for channel in channels
-        ))
-        not_subscribed = [
-            channel for channel, is_member in zip(channels, membership_results) if not is_member
-        ]
-
-        if not_subscribed:
-            # A'zo bo'lmagan kanallar (+ tekshirilmaydigan botlar) ro'yxatini ko'rsatish
-            from utils.checker import is_bot_entry, subscription_rows
-            keyboard = InlineKeyboardMarkup(await subscription_rows(context.bot, channels, not_subscribed))
-            bot_hint = ("\n🤖 <i>Bot bo'lsa, unga o'tib /start bosing.</i>\n"
-                        if any(is_bot_entry(ch) for ch in channels) else "")
-
-            chat = update.effective_chat
-            if chat is None:
-                return None
-            if update.callback_query:
-                await update.callback_query.answer()
-            # update.message tahrirlangan xabar va callback'larda None bo'ladi — chat_id orqali yuboramiz
-            await context.bot.send_message(
-                chat_id=chat.id,
-                text="⚠️ <b>Botdan foydalanish uchun quyidagi kanallarga a'zo bo'ling:</b>\n\n"
-                     "<i>(Agar kanal yoki guruh yopiq bo'lsa, unga qo'shilish so'rovi yuboring)</i>\n"
-                     f"{bot_hint}\n"
-                     "A'zo bo'lgach yoki so'rov yuborgach, pastdagi <b>\"✅ Tekshirish\"</b> tugmasini bosing.",
-                reply_markup=keyboard,
-                parse_mode="HTML",
-            )
+        if not await ensure_channel_access(update, context):
             return None
-
         return await func(update, context, *args, **kwargs)
     return wrapper
 

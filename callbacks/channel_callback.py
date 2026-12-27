@@ -4,7 +4,7 @@ from html import escape
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
-from database import Channels, ChannelSubscription
+from database import Channels, ChannelSubscription, User
 from admins import get_channel_btns
 from utils.checker import channel_button_text, get_join_by_request_status, is_bot_entry
 
@@ -153,19 +153,34 @@ async def check_subscription_callback(update: Update, context: ContextTypes.DEFA
             for channel in channels if not is_bot_entry(channel)
         ))
 
-        pending_movie = context.user_data.pop('pending_movie', None)
-        if pending_movie:
-            from handlers.inline_query_handler import inline_movie_command_handler
+        user = await User.get_or_none(telegram_id=user_id)
+        if user is None:
+            # Eski so'rov xabari: foydalanuvchi hali ro'yxatdan o'tmagan, menyusi ham yo'q
             await query.edit_message_text(
                 "✅ Ajoyib! Siz barcha kanallarga a'zo bo'ldingiz!\n\n"
-                "🎬 Kinoni yuklayapmiz...",
-                parse_mode="HTML"
+                "Endi botdan foydalanish uchun /start bosing."
             )
-            context.args = [pending_movie]
-            await inline_movie_command_handler(update, context)
             return
+
+        pending_movie = context.user_data.pop('pending_movie', None)
+        if pending_movie:
+            from handlers.inline_query_handler import find_movie_by_arg
+            from utils.movie_open import open_movie
+
+            movie, _error = await find_movie_by_arg(pending_movie)
+            if movie is not None:
+                await query.edit_message_text(
+                    "✅ Ajoyib! Siz barcha kanallarga a'zo bo'ldingiz!\n\n"
+                    "🎬 Kinoni yuklayapmiz...",
+                    parse_mode="HTML"
+                )
+                await open_movie(
+                    context.bot, update.effective_chat.id, user, movie,
+                    user_id=user_id, bot_username=context.bot.username,
+                )
+                return
 
         await query.edit_message_text(
             "✅ Ajoyib! Siz barcha kanallarga a'zo bo'ldingiz!\n\n"
-            "Endi botdan foydalanishingiz mumkin. /start bosing."
+            "Endi botdan to'liq foydalanishingiz mumkin — kerakli tugmani qayta bosing."
         )

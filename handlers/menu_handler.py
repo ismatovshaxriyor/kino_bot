@@ -9,11 +9,10 @@ from telegram.ext import ContextTypes
 
 from database import User, UserMovieHistory
 from utils import get_user_keyboard, movies_menu_keyboard, cabinet_keyboard
-from utils.decorators import channel_subscription_required, user_registered_required
+from utils.decorators import user_registered_required
 
 
 @user_registered_required
-@channel_subscription_required
 async def movies_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """🍿 Kinolar — qidirish usullari menyusi."""
     context.user_data['state'] = None
@@ -25,7 +24,6 @@ async def movies_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 @user_registered_required
-@channel_subscription_required
 async def cabinet_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """👤 Kabinet — shaxsiy bo'lim menyusi."""
     context.user_data['state'] = None
@@ -47,7 +45,6 @@ async def back_to_main_handler(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 @user_registered_required
-@channel_subscription_required
 async def serial_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """📺 Serial — admin '📺 Serial' deb belgilagan kinolar ro'yxati (sahifalanadi)."""
     # callbacks handlers'ni import qilgan modulga bog'liq bo'lmaslik uchun (aylanma import) — kech import
@@ -81,7 +78,6 @@ def format_user_stats(user: User, watched: int, referrals: int, ai_limit: int, t
 
 
 @user_registered_required
-@channel_subscription_required
 async def my_stats_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """📈 Mening statistikam."""
     from handlers.common_handler import DAILY_LIMIT

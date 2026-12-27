@@ -11,7 +11,7 @@ from tortoise.exceptions import IntegrityError
 from database import Genre, Movie, Rating, User, UserMovieHistory
 from utils import get_user_keyboard
 from utils.settings import MOVIES_PER_PAGE, ADMIN_ID, MANAGER_ID
-from utils.decorators import user_registered_required
+from utils.decorators import ensure_channel_access, user_registered_required
 from utils.error_notificator import error_notificator
 from utils.movie_card import (
     movie_button_text,
@@ -253,6 +253,9 @@ async def user_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text("⚠️ Kino topilmadi.")
             return
 
+        if not await ensure_channel_access(update, context, resume=f"part_{movie_id}", action="Kinoni ko'rish"):
+            return
+
         user = await User.get(telegram_id=update.effective_user.id)
 
         # Link asosidagi serial — rasm/matn + har bir qism uchun havola tugmasi
@@ -301,6 +304,9 @@ async def user_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if not movie:
             await _safe_answer(query, "⚠️ Kino topilmadi.", show_alert=True)
+            return
+
+        if not await ensure_channel_access(update, context, resume=f"part_{movie_id}", action="Kinoni ko'rish"):
             return
 
         user = await User.get(telegram_id=update.effective_user.id)

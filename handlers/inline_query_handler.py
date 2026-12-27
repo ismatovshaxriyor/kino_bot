@@ -9,10 +9,11 @@ from telegram import (
 from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
-from database import Movie, User, UserMovieHistory
+from database import Movie, User
 from utils import INLINE_THUMB_URL
-from utils.decorators import channel_subscription_required, user_registered_required
-from utils.movie_card import part_prefix, build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
+from utils.decorators import ensure_channel_access, user_registered_required
+from utils.movie_card import part_prefix
+from utils.movie_open import open_movie
 from utils.search import search_movies
 
 
@@ -100,8 +101,26 @@ def _extract_part_id(raw_arg: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+async def find_movie_by_arg(raw_arg: str) -> tuple[Movie | None, str | None]:
+    """/kino argumentidan kinoni topadi: (kino, None) yoki (None, foydalanuvchiga xabar)."""
+    part_id = _extract_part_id(raw_arg)
+    if part_id is not None:
+        # Kodsiz, o'ziga xos nomli qism — ichki movie_id bo'yicha qidiriladi
+        # (utils/search.py orqali topilib, inline natijada shu formatda beriladi).
+        movie = await Movie.get_or_none(movie_id=part_id)
+        return (movie, None) if movie else (None, "📭 Kino topilmadi.")
+
+    movie_code = _extract_movie_code(raw_arg)
+    if movie_code is None:
+        return None, "⚠️ Kod noto'g'ri formatda. Masalan: /kino 41 yoki /kino movie_41"
+
+    movie = await Movie.get_or_none(movie_code=movie_code)
+    if not movie:
+        return None, f"📭 <b>{movie_code}</b> kodli kino topilmadi."
+    return movie, None
+
+
 @user_registered_required
-@channel_subscription_required
 async def inline_movie_command_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
@@ -110,75 +129,18 @@ async def inline_movie_command_handler(update: Update, context: ContextTypes.DEF
         await update.message.reply_text("⚠️ Foydalanish: /kino <kod>\nMasalan: /kino 41")
         return
 
-    part_id = _extract_part_id(context.args[0])
-    if part_id is not None:
-        # Kodsiz, o'ziga xos nomli qism — ichki movie_id bo'yicha qidiriladi
-        # (utils/search.py orqali topilib, inline natijada shu formatda beriladi).
-        movie = await Movie.get_or_none(movie_id=part_id)
-        if not movie:
-            await update.message.reply_text("📭 Kino topilmadi.", parse_mode="HTML")
-            return
-    else:
-        movie_code = _extract_movie_code(context.args[0])
-        if movie_code is None:
-            await update.message.reply_text("⚠️ Kod noto'g'ri formatda. Masalan: /kino 41 yoki /kino movie_41")
-            return
+    raw_arg = context.args[0]
+    movie, error = await find_movie_by_arg(raw_arg)
+    if movie is None:
+        await update.message.reply_text(error, parse_mode="HTML")
+        return
 
-        movie = await Movie.get_or_none(movie_code=movie_code)
-        if not movie:
-            await update.message.reply_text(f"📭 <b>{movie_code}</b> kodli kino topilmadi.", parse_mode="HTML")
-            return
+    # Obuna faqat kinoni ochish payti so'raladi; a'zo bo'lgach shu kino o'zi ochiladi.
+    if not await ensure_channel_access(update, context, resume=raw_arg, action="Kinoni ko'rish"):
+        return
 
     user = await User.get(telegram_id=update.effective_user.id)
-
-    # Link asosidagi serial — rasm/matn + har bir qism uchun havola tugmasi
-    if movie.is_linked_series:
-        child_parts = await get_child_parts(movie)
-        await send_linked_series_card(
-            context.bot, update.effective_chat.id, movie, child_parts,
-            user=user, user_id=update.effective_user.id, bot_username=context.bot.username,
-        )
-        return
-
-    # Qismli kino — qismlar ro'yxatini ko'rsatish. Bu bosqichda hali hech narsa
-    # tomosha qilinmagani uchun tarixga (UserMovieHistory) yozilmaydi — aks holda
-    # faqat ro'yxatni ochish ham "ko'rish" sifatida hisoblanib, statistika/
-    # grafiklarni buzib yuboradi.
-    child_parts = await get_child_parts(movie)
-    if child_parts:
-        parts_text, markup = build_parts_list_card(
-            movie, child_parts, is_admin=is_privileged(user, update.effective_user.id)
-        )
-        await update.message.reply_text(parts_text, reply_markup=markup, parse_mode="HTML")
-        return
-
-    # Qismsiz kino — video + karta
-    history, created = await UserMovieHistory.get_or_create(user=user, movie=movie)
-    if not created:
-        await history.save()
-
-    caption, reply_markup = await build_movie_card(
-        movie,
-        user=user,
-        user_id=update.effective_user.id,
-        bot_username=context.bot.username,
-    )
-
-    if movie.file_id:
-        try:
-            await context.bot.send_video(
-                chat_id=update.effective_chat.id,
-                video=movie.file_id,
-                caption=caption,
-                parse_mode="HTML",
-                reply_markup=reply_markup,
-            )
-            return
-        except BadRequest:
-            pass
-
-    await update.message.reply_text(
-        caption + "\n\n⚠️ Video fayli yaroqsiz yoki topilmadi.",
-        parse_mode="HTML",
-        reply_markup=reply_markup,
+    await open_movie(
+        context.bot, update.effective_chat.id, user, movie,
+        user_id=update.effective_user.id, bot_username=context.bot.username,
     )

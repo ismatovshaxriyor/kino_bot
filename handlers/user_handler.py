@@ -72,7 +72,6 @@ async def get_movies_keyboard(movies, page: int, total_pages: int, filter_type: 
 
 
 @user_registered_required
-@channel_subscription_required
 async def search_by_name_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """🔍 Nomi bo'yicha qidirish"""
     context.user_data['state'] = "SEARCH_BY_NAME"
@@ -86,7 +85,6 @@ async def search_by_name_handler(update: Update, context: ContextTypes.DEFAULT_T
 
 
 @user_registered_required
-@channel_subscription_required
 async def search_by_genre_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """🎭 Janr bo'yicha qidirish"""
     keyboard = await get_genre_keyboard()
@@ -100,7 +98,6 @@ async def search_by_genre_handler(update: Update, context: ContextTypes.DEFAULT_
 
 
 @user_registered_required
-@channel_subscription_required
 async def search_by_year_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """📅 Yil bo'yicha qidirish"""
     keyboard = await get_year_keyboard()
@@ -114,7 +111,6 @@ async def search_by_year_handler(update: Update, context: ContextTypes.DEFAULT_T
 
 
 @user_registered_required
-@channel_subscription_required
 async def referral_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """🤝 Do'stlarni taklif qilish"""
     telegram_id = update.effective_user.id

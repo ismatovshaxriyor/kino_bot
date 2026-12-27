@@ -8,7 +8,7 @@ from tortoise.functions import Count
 from database import Movie
 from utils.settings import MOVIES_PER_PAGE
 from utils.ttl_cache import AsyncTTLCache
-from utils.decorators import channel_subscription_required, user_registered_required
+from utils.decorators import user_registered_required
 
 TOP_FILTERS = {
     "views": "Ko'rishlar bo'yicha",
@@ -140,7 +140,6 @@ async def get_top_keyboard(filter_type: str = "rating", page: int = 1):
 
 
 @user_registered_required
-@channel_subscription_required
 async def top_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Top bo'limini ochish (filtrlar bilan)."""
     await update.message.reply_text(

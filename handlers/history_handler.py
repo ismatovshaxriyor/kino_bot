@@ -4,8 +4,8 @@ from math import ceil
 
 from database import User, UserMovieHistory
 from utils.settings import MOVIES_PER_PAGE
-from utils.decorators import channel_subscription_required, user_registered_required
-from utils.movie_card import movie_button_text
+from utils.decorators import user_registered_required
+from utils.movie_card import history_button_text
 
 async def get_history_keyboard(user_id, page: int = 1):
     """Tarix tugmalarini generatsiya qilish"""
@@ -23,7 +23,7 @@ async def get_history_keyboard(user_id, page: int = 1):
     btns = []
     for h in histories:
         movie = h.movie
-        btns.append([InlineKeyboardButton(movie_button_text(movie), callback_data=f"umovie_{movie.movie_id}")])
+        btns.append([InlineKeyboardButton(history_button_text(movie), callback_data=f"umovie_{movie.movie_id}")])
 
     # Pagination
     nav_row = []
@@ -42,7 +42,6 @@ async def get_history_keyboard(user_id, page: int = 1):
 
 
 @user_registered_required
-@channel_subscription_required
 async def history_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """/history komandasi handleri"""
     user_id = update.effective_user.id

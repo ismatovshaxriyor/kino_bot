@@ -8,7 +8,7 @@ from services import ai_assistant, run_in_ai_pool, AIBusyError
 from database import User, Movie, UserMovieHistory
 from utils import error_notificator
 from utils.settings import MOVIES_PER_PAGE
-from utils.decorators import channel_subscription_required, user_registered_required
+from utils.decorators import ensure_channel_access, user_registered_required
 from utils.movie_card import movie_button_text, build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
 from utils.search import search_movies
 
@@ -29,7 +29,6 @@ async def increase_ai_usage(user: User):
     await user.save()
 
 @user_registered_required
-@channel_subscription_required
 async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
@@ -91,6 +90,8 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
     elif state == "CHAT_WITH_AI":
+        if not await ensure_channel_access(update, context, action="AI yordamchidan foydalanish"):
+            return
         user_message = update.message.text
         chat_id = update.effective_chat.id
         user = await User.get(telegram_id=update.effective_user.id)
@@ -142,6 +143,9 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "🔄 Boshqa kod bilan urinib ko'ring.",
                 parse_mode="HTML"
             )
+            return
+
+        if not await ensure_channel_access(update, context, resume=str(movie_code), action="Kinoni ko'rish"):
             return
 
         user = await User.get(telegram_id=update.effective_user.id)

@@ -3,6 +3,7 @@
 Ilgari bir xil "kino kartasi" mantig'i bir nechta joyda (user_callbacks,
 common_handler) nusxalangan edi. Endi hammasi shu modulda — bitta manba.
 """
+import re
 from html import escape
 from urllib.parse import quote, urlparse
 
@@ -32,6 +33,28 @@ def is_privileged(user, user_id: int) -> bool:
     if user is not None and user.user_type == USER_TYPE.ADMIN:
         return True
     return user_id in (ADMIN_ID, MANAGER_ID)
+
+
+_PARENS_RE = re.compile(r"\s*\(([^()]*)\)")
+_PART_LABEL_RE = re.compile(r"\d+\s*-?\s*(?:qism|fasl|mavsum|sezon)", re.IGNORECASE)
+
+
+def uzbek_name(name: str) -> str:
+    """"Kalmar o'yini (Squid Game)" → "Kalmar o'yini": qavsdagi inglizcha nom va yil olib tashlanadi.
+
+    Qavsda qism/fasl raqami bo'lsa, u saqlanadi: "X (The X - 3-qism)" → "X (3-qism)".
+    """
+    def keep_part(match):
+        label = _PART_LABEL_RE.search(match.group(1))
+        return f" ({label.group(0)})" if label else ""
+
+    short = " ".join(_PARENS_RE.sub(keep_part, name).replace("»", "").split())
+    return short or name
+
+
+def history_button_text(movie) -> str:
+    """Kabinet → Tarix: faqat o'zbekcha nom (qism bo'lsa "N-qism · " bilan), yil va reytingsiz."""
+    return f"🎬 {part_prefix(movie)}{uzbek_name(movie.movie_name)}"
 
 
 def parse_parts_link(text: str) -> str | None:
