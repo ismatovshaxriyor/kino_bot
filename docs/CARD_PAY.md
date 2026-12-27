@@ -6,15 +6,16 @@ akkauntidagi **@HUMOcardbot** / **@CardXabarBot** xabaridan ko'radi va premiumni
 ## Ulash
 
 1. Karta egasi o'z Telegramida @HUMOcardbot (Humo) yoki @CardXabarBot (Uzcard) ga kartasini ulaydi va xabarlarni yoqadi.
-2. Karta egasi <https://my.telegram.org> → *API development tools* da ilova ochadi. `api_id` va `api_hash` serverdagi `.env` ga yoziladi:
-   ```
-   CARD_API_ID=1234567
-   CARD_API_HASH=0123456789abcdef0123456789abcdef
-   ```
-3. Serverda: `make deploy`, keyin `make card-login`. Chiqqan QR kodni karta egasi
-   *Telegram → Sozlamalar → Qurilmalar → Qurilma ulash* orqali skanerlaydi. Kod yuborish shart emas.
-4. Botda *💎 Premium sozlamalari → 💳 Karta to'lovi*: karta raqami va egasining ismi kiritiladi.
-   "Avtomatik tasdiqlash: 🟢 ishlayapti" chiqishi kerak.
+2. Karta egasi <https://my.telegram.org> → *API development tools* da ilova ochadi (`api_id`, `api_hash`).
+3. Botda (faqat `ADMIN_ID`/`MANAGER_ID`) *💎 Premium sozlamalari → 💳 Karta to'lovi*:
+   - *🔑 API kalit*: `api_id` va `api_hash` bitta xabarda (yoki serverda
+     `bash scripts/card_keys.sh /root/kino_bot /root/kino_bot2`: chatga yozilmaydi, ikkala botga birdan tushadi);
+   - *🔗 Akkauntni ulash*: chiqqan QR kodni karta egasi *Telegram → Sozlamalar → Qurilmalar → Qurilma ulash* orqali
+     skanerlaydi. QR boshqa ekranda ochiq bo'lishi kerak. Ikki bosqichli parol bo'lsa, bot so'raydi;
+   - karta raqami va egasining ismi.
+4. "Avtomatik tasdiqlash: 🟢 ishlayapti" chiqishi kerak (1–2 daqiqa).
+
+Zaxira yo'l: `.env` ga `CARD_API_ID`, `CARD_API_HASH` yozib, serverda `make card-login`.
 
 ## Ikki bot bitta kartada
 
@@ -23,8 +24,8 @@ Aks holda bitta to'lov ikkala botda ham premium ochishi mumkin. 2-bot deploy: `m
 
 ## Xavfsizlik
 
-- `state/card.session` akkauntga to'liq kirish beradi. Hech kimga yubormang. Xizmatning o'zi faqat ikkita bank botini o'qiydi.
-- Uzish: karta egasi *Telegram → Qurilmalar* dan "KinoBot card watcher" ni o'chiradi. Bot adminlarga xabar beradi.
+- `state/card.session` va `state/card_api.json` serverda 0600 huquq bilan turadi. Sessiya akkauntga to'liq kirish beradi. Hech kimga yubormang. Xizmatning o'zi faqat ikkita bank botini o'qiydi.
+- Uzish: paneldagi *🔌 Akkauntni uzish* yoki karta egasi *Telegram → Qurilmalar* dan "KinoBot card watcher" ni o'chiradi. Bot adminlarga xabar beradi.
 
 ## Nosozlik
 

@@ -16,6 +16,8 @@ from telegram.ext import ContextTypes
 from tortoise import timezone
 
 from database import CardPayment, PremiumOrder, PremiumPlan, PremiumSettings, User
+from cardwatch import load_api, save_api
+from services import card_login
 from services.card_pay import cards_of, confirm_payment, parse_card, pretty_card, watcher_alive
 from services.premium import (
     complete_order, format_minutes, format_price, format_until, grant_premium, refund_stars_order, user_label,
@@ -114,6 +116,7 @@ async def premium_admin_handler(update: Update, context: ContextTypes.DEFAULT_TY
 
 
 BACK = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Premium sozlamalari", callback_data="padm_home")]])
+CARD_BACK = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Karta to'lovi", callback_data="padm_card")]])
 
 
 async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -122,7 +125,8 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
         await query.answer("⛔ Ruxsat yo'q", show_alert=True)
         return
     action = query.data.removeprefix("padm_")
-    context.user_data['state'] = None
+    if context.user_data.get('state') != card_login.PASSWORD_STATE:  # kutilayotgan parol qidiruvga tushib ketmasin
+        context.user_data['state'] = None
 
     async def show_home():
         text, markup = await _page()
@@ -184,6 +188,28 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
             await s.save(update_fields=["card_enabled"])
         text, markup = await _card_page(s)
         await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+    elif action == "cardapi":
+        await ask("PREM_CARDAPI", "🔑 <b>API kalit</b>\n\nKarta egasi my.telegram.org → <b>API development tools</b> bo'limida ilova ochadi. "
+                                  "Chiqqan <b>api_id</b> va <b>api_hash</b> ni bitta xabarda, orasida probel bilan yuboring.\n\n"
+                                  "Xabaringiz darhol o'chiriladi.")
+    elif action == "cardlogin":
+        if query.message.chat.type != "private":
+            return
+        if card_login.is_connected():
+            await query.edit_message_text("✅ Akkaunt allaqachon ulangan. Boshqasini ulash uchun avval uni uzing.", reply_markup=CARD_BACK)
+        elif load_api() is None:
+            await query.edit_message_text("🔑 Avval API kalitni kiriting.", reply_markup=CARD_BACK)
+        else:
+            await query.edit_message_text("⏳ QR kod tayyorlanyapti...", reply_markup=CARD_BACK)
+            card_login.start_login(context.application, context.bot, query.message.chat.id, context.user_data)
+    elif action == "cardstop":
+        card_login.stop_login()
+    elif action == "cardout":
+        await query.edit_message_text("🔌 Akkauntni uzasizmi? Avtomatik tasdiqlash to'xtaydi, qayta ulash uchun yana QR kod kerak bo'ladi.",
+                                      reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Ha, uzish", callback_data="padm_cardoutyes")]] + list(CARD_BACK.inline_keyboard)))
+    elif action == "cardoutyes":
+        card_login.request_disconnect()
+        await query.edit_message_text("⏳ Uzilyapti, bir daqiqada tasdiq xabari keladi.", reply_markup=CARD_BACK)
     elif action == "cardnum":
         await ask("PREM_CARDNUM", "💳 16 xonali karta raqamini yuboring. Humo yoki Uzcard ekanini bot o'zi aniqlaydi.\n\n"
                                   "Kartani o'chirish: <code>- humo</code> yoki <code>- uzcard</code>")
@@ -243,14 +269,17 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
 async def _card_page(s: PremiumSettings) -> tuple[str, InlineKeyboardMarkup]:
     cards = "\n".join(f"💳 {kind.title()}: <code>{pretty_card(number)}</code>" for kind, number in cards_of(s).items()) or "💳 Karta: <b>kiritilmagan</b>"
     auto = bool(cards_of(s)) and await watcher_alive()
+    linked = card_login.is_connected()
     text = (
         "💳 <b>Karta to'lovi</b>\n\n"
         f"Karta usuli: <b>{'🟢 yoqilgan' if s.card_enabled else '🔴 o`chirilgan, faqat Stars sotiladi'}</b>\n"
         f"Avtomatik tasdiqlash: <b>{'🟢 ishlayapti' if auto else '🟡 ishlamayapti, buyurtmani siz tasdiqlaysiz'}</b>\n\n"
+        f"🔗 Telegram akkaunt: <b>{'🟢 ulangan' if linked else '🔴 ulanmagan'}</b>\n🔑 API kalit: <b>{'kiritilgan' if load_api() else 'kiritilmagan'}</b>\n"
         f"{cards}\n👤 Egasi: <b>{escape(s.card_owner or 'kiritilmagan')}</b>\n"
         f"🔢 Noyob summa: narxga <b>{s.offset_min}–{s.offset_max}</b> so'm qo'shiladi"
     ).replace("`", "'")
     rows = [[("🔴 Kartani o'chirish" if s.card_enabled else "🟢 Kartani yoqish", "cardtoggle")],
+            [("🔌 Akkauntni uzish", "cardout") if linked else ("🔗 Akkauntni ulash", "cardlogin"), ("🔑 API kalit", "cardapi")],
             [("💳 Karta raqami", "cardnum"), ("👤 Egasi", "cardowner")],
             [("🔢 Eng kami", "num_offset_min"), ("🔢 Eng ko'pi", "num_offset_max")]]
     return text, InlineKeyboardMarkup(
@@ -408,6 +437,23 @@ async def premium_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE
             return
         changed = await PremiumPlan.filter(id=int(state.removeprefix("PREM_STARS_"))).update(stars=int(text) or None)
         await done("✅ Saqlandi." if changed else "⚠️ Bu tarif o'chirilgan.")
+
+    elif state == card_login.PASSWORD_STATE:
+        password = update.message.text  # strip qilinmaydi: parolda probel bo'lishi mumkin
+        await update.message.delete()
+        context.user_data['state'] = None
+        if not card_login.give_password(password):
+            await reply("⌛ Ulash vaqti tugagan. Qayta boshlang.", reply_markup=CARD_BACK)
+
+    elif state == "PREM_CARDAPI":
+        await update.message.delete()
+        match = re.fullmatch(r"([0-9]{4,12})\s+([0-9a-fA-F]{32})", text)
+        if not match:
+            await reply("⚠️ Shunday yuboring: api_id, probel, 32 belgili api_hash.")
+            return
+        save_api(int(match.group(1)), match.group(2).lower())
+        context.user_data['state'] = None
+        await reply("✅ API kalit saqlandi. Endi akkauntni ulang.", reply_markup=CARD_BACK)
 
     elif state == "PREM_CARDNUM":
         s = await PremiumSettings.get_settings()
