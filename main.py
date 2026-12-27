@@ -4,7 +4,7 @@ import re
 from admins import get_channels
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler, ChatJoinRequestHandler,
-    ChatMemberHandler, InlineQueryHandler, MessageHandler, TypeHandler, filters,
+    ChatMemberHandler, InlineQueryHandler, MessageHandler, PreCheckoutQueryHandler, TypeHandler, filters,
 )
 from telegram import Update
 
@@ -71,6 +71,10 @@ def main():
     bot.add_handler(CommandHandler("admin", admin_handler))
     bot.add_handler(CommandHandler("history", history_handler))
     bot.add_handler(CommandHandler("top", top_handler))
+    bot.add_handler(CommandHandler("paysupport", paysupport_handler, filters=filters.ChatType.PRIVATE))
+    # To'lov ConversationHandler'lardan oldin turadi: admin/foydalanuvchi suhbat holatida bo'lsa ham yo'qolmaydi
+    bot.add_handler(PreCheckoutQueryHandler(pre_checkout_handler))
+    bot.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
     bot.add_handler(CommandHandler(["server", "status", "aws"], server_status_handler, filters=filters.ChatType.PRIVATE))
     bot.add_handler(CommandHandler("panel", panel_handler, filters=filters.ChatType.PRIVATE))
 

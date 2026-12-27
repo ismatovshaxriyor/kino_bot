@@ -17,6 +17,7 @@ from .menu_handler import (
     my_stats_handler,
 )
 from .top_handler import top_handler
+from .stars_handler import pre_checkout_handler, successful_payment_handler, paysupport_handler
 from .premium_handler import (
     premium_handler, premium_callback, free_group_handler, contact_admin_handler, advertise_handler,
 )

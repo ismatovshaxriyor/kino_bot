@@ -94,6 +94,28 @@ services:
       redis:
         condition: service_healthy
 
+  # ---- Karta kuzatuvchisi (docs/CARD_PAY.md) ----
+  # Karta egasining akkauntidan faqat HUMO/CardXabar xabarlarini o'qiydi. Sessiya bo'lmasa jim kutadi.
+  cardwatch:
+    build: .
+    image: ${BOT_IMAGE:-kino_bot:latest}
+    container_name: ${INSTANCE:-my_bot}_cardwatch
+    profiles: ["app"]
+    restart: always
+    command: python cardwatch.py
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis
+    volumes:
+      - ./state:/state   # card.session shu yerda
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   # ---- Admin paneli (Telegram Mini App): docs/WEBAPP.md ----
   # Docker API'ga faqat o'qish: docker-socket-proxy faqat GET /containers/* ga ruxsat beradi.
   # Port faqat 127.0.0.1 da — panel (host tarmog'ida) shu orqali ulanadi.

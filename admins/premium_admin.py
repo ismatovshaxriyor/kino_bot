@@ -14,10 +14,12 @@ from telegram import (
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 from tortoise import timezone
-from tortoise.functions import Sum
 
-from database import PremiumOrder, PremiumPlan, PremiumSettings, User
-from services.premium import complete_order, format_minutes, format_price, format_until, grant_premium, user_label
+from database import CardPayment, PremiumOrder, PremiumPlan, PremiumSettings, User
+from services.card_pay import cards_of, confirm_payment, parse_card, pretty_card, watcher_alive
+from services.premium import (
+    complete_order, format_minutes, format_price, format_until, grant_premium, refund_stars_order, user_label,
+)
 from utils.admin_btns import get_admin_keyboard
 from utils.settings import ADMIN_ID, MANAGER_ID
 
@@ -25,12 +27,15 @@ logger = logging.getLogger(__name__)
 
 MAX_DAYS = 3650
 MAX_PRICE = 1_000_000_000
+MAX_STARS = 10_000
 REQUEST_IDS = {"premium": 71, "free": 72}
 
 # maydon: (savol, eng kichik, eng katta)
 NUMBER_FIELDS = {
     "trial_minutes": ("🎁 Bepul sinov necha <b>daqiqa</b> bo'lsin? (0 — sinov yo'q)", 0, 43200),
     "referral_need": ("🤝 Bonus uchun nechta do'st taklif qilish kerak?", 1, 1000),
+    "offset_max": ("🔢 Noyob summa uchun narxga eng ko'pi bilan necha so'm qo'shilsin?\n\nBir vaqtda shuncha odam to'lay oladi.", 1, 1000),
+    "offset_min": ("🔢 Noyob summa nechadan boshlansin? (odatda 1; ikki bot bitta kartaga ulansa, ikkinchisida 11)", 1, 1000),
     "referral_days": ("🤝 Taklif uchun necha <b>kun</b> premium berilsin? (0 — bonus yo'q)", 0, 365),
 }
 
@@ -62,16 +67,15 @@ async def _page() -> tuple[str, InlineKeyboardMarkup]:
     plans = await PremiumPlan.all().order_by("days", "id")
     now = timezone.now()
     active = await User.filter(premium_until__gt=now).count()
-    pending = await PremiumOrder.filter(status=PremiumOrder.PENDING).count()
-    month = await PremiumOrder.filter(status=PremiumOrder.PAID, paid_at__gte=now - timedelta(days=30)) \
-        .annotate(total=Sum("price")).values_list("total", flat=True)
-    income = sum(x or 0 for x in month)
+    pending = await PremiumOrder.filter(status=PremiumOrder.PENDING, provider="manual").count()
+    paid = await PremiumOrder.filter(status=PremiumOrder.PAID, paid_at__gte=now - timedelta(days=30)).values_list("price", "stars")
+    income, stars = sum(p for p, _ in paid), sum(st or 0 for _, st in paid)
 
-    plans_text = "\n".join(f"  • {p.days} kun — {format_price(p.price)}" for p in plans) or "  <i>hali yo'q</i>"
+    plans_text = "\n".join(f"  • {p.days} kun — {format_price(p.price)}{f' yoki ⭐ {p.stars}' if p.stars else ''}" for p in plans) or "  <i>hali yo'q</i>"
     text = (
         "💎 <b>Premium sozlamalari</b>\n\n"
         f"Holati: <b>{'🟢 yoqilgan' if s.enabled else '🔴 o`chirilgan (foydalanuvchilarga ko`rinmaydi)'}</b>\n\n"
-        f"👥 Hozir premiumda: <b>{active}</b>\n🧾 Kutilayotgan buyurtma: <b>{pending}</b>\n💰 30 kunlik tushum: <b>{format_price(income)}</b>\n\n"
+        f"👥 Hozir premiumda: <b>{active}</b>\n🧾 Kutilayotgan buyurtma: <b>{pending}</b>\n💰 30 kunlik tushum: <b>{format_price(income)}</b> + ⭐ <b>{stars}</b>\n\n"
         f"🎁 Bepul sinov: <b>{format_minutes(s.trial_minutes) if s.trial_minutes else 'yo`q'}</b>\n"
         f"🤝 Taklif bonusi: <b>{f'{s.referral_need} ta do`st = {s.referral_days} kun' if s.referral_days else 'yo`q'}</b>\n"
         f"📢 Guruhga kirishda obuna shart: <b>{_yes(s.group_requires_sub)}</b>\n"
@@ -89,8 +93,10 @@ async def _page() -> tuple[str, InlineKeyboardMarkup]:
         [b("🎁 Sinov vaqti", "num_trial_minutes")],
         [b("🤝 Do'stlar soni", "num_referral_need"), b("🤝 Bonus kunlari", "num_referral_days")],
         [b("➕ Tarif qo'shish", "planadd"), b("🗑 Tarif o'chirish", "plans")],
+        [b("⭐ Stars narxi", "starplans"), b("↩️ Stars qaytarish", "refunds")],
         [b("💎 Premium guruh", "chat_premium"), b("🆓 Bepul guruh", "chat_free")],
         [b("📞 Admin manzili", "contact"), b("📢 Obuna sharti", "subtoggle")],
+        [b("💳 Karta to'lovi", "card")],
         [b("👤 Foydalanuvchiga kun berish", "give")],
         [b("🧾 Kutilayotgan buyurtmalar", "orders")],
     ]
@@ -171,8 +177,59 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
             "🗑 O'chirish uchun tarifni bosing. Oldin berilgan muddat va buyurtmalarga ta'sir qilmaydi." if plans else "📋 Tariflar yo'q.",
             reply_markup=InlineKeyboardMarkup(rows + list(BACK.inline_keyboard)),
         )
+    elif action in ("card", "cardtoggle"):
+        s = await PremiumSettings.get_settings()
+        if action == "cardtoggle":
+            s.card_enabled = not s.card_enabled
+            await s.save(update_fields=["card_enabled"])
+        text, markup = await _card_page(s)
+        await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+    elif action == "cardnum":
+        await ask("PREM_CARDNUM", "💳 16 xonali karta raqamini yuboring. Humo yoki Uzcard ekanini bot o'zi aniqlaydi.\n\n"
+                                  "Kartani o'chirish: <code>- humo</code> yoki <code>- uzcard</code>")
+    elif action == "cardowner":
+        await ask("PREM_CARDOWNER", "👤 Karta egasining ismini yuboring (to'lovchi shu ismni ko'radi).\n\nO'chirish: <code>-</code>")
+    elif action.startswith("match_"):
+        payment_id, order_id = action.removeprefix("match_").split("_")
+        payment = await CardPayment.get_or_none(id=int(payment_id))
+        ok = payment is not None and payment.order_id is None and await confirm_payment(context.bot, payment, int(order_id))
+        await query.edit_message_text(f"✅ To'lov #{order_id} buyurtmaga biriktirildi." if ok else "⚠️ Bu to'lov yoki buyurtma allaqachon yopilgan.",
+                                      reply_markup=BACK)
+    elif action == "starplans":
+        plans = await PremiumPlan.all().order_by("days", "id")
+        rows = [[InlineKeyboardButton(f"{p.days} kun — {f'⭐ {p.stars}' if p.stars else 'Stars narxi yo`q'}".replace("`", "'"),
+                                      callback_data=f"padm_star_{p.id}")] for p in plans]
+        await query.edit_message_text(
+            "⭐ Qaysi tarifga Stars narxi qo'yamiz?" if plans else "Avval tarif qo'shing.",
+            reply_markup=InlineKeyboardMarkup(rows + list(BACK.inline_keyboard)),
+        )
+    elif action.startswith("star_"):
+        await ask(f"PREM_STARS_{int(action.removeprefix('star_'))}", "⭐ Bu tarif necha Stars? Faqat son yuboring (0 — Stars bilan sotilmaydi).")
+    elif action == "refunds":
+        orders = await PremiumOrder.filter(status=PremiumOrder.PAID, provider="stars").order_by("-paid_at").limit(10).select_related("user")
+        lines = ["↩️ <b>Stars to'lovlari</b> (oxirgi 10 ta)", "", "Qaytarilsa, berilgan kunlar ham ayiriladi.", ""]
+        lines += [f"<b>#{o.id}</b> {user_label(o.user)}\n   {o.days} kun — ⭐ {o.stars}, {format_until(o.paid_at)}" for o in orders]
+        rows = [[InlineKeyboardButton(f"↩️ #{o.id} — ⭐ {o.stars}", callback_data=f"padm_refundask_{o.id}")] for o in orders]
+        await query.edit_message_text("\n".join(lines) if orders else "⭐ Stars to'lovlari hali yo'q.", parse_mode="HTML",
+                                      reply_markup=InlineKeyboardMarkup(rows + list(BACK.inline_keyboard)))
+    elif action.startswith("refundask_"):
+        order_id = int(action.removeprefix("refundask_"))
+        await query.edit_message_text(
+            f"↩️ #{order_id} to'lovini qaytarasizmi? Buni ortga qaytarib bo'lmaydi.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Ha, qaytarish", callback_data=f"padm_refund_{order_id}")]] + list(BACK.inline_keyboard)))
+    elif action.startswith("refund_"):
+        try:
+            order = await refund_stars_order(context.bot, int(action.removeprefix("refund_")))
+        except TelegramError as e:
+            await query.edit_message_text(f"❌ Telegram qaytarishni rad etdi: {e}", reply_markup=BACK)
+            return
+        if order is None:
+            await query.edit_message_text("Bu to'lov allaqachon qaytarilgan.", reply_markup=BACK)
+            return
+        await query.edit_message_text(f"✅ #{order.id}: ⭐ {order.stars} qaytarildi, {order.days} kun ayirildi.", reply_markup=BACK)
+        await context.bot.send_message(chat_id=order.user.telegram_id, text=f"↩️ #{order.id} to'lovingiz qaytarildi: ⭐ {order.stars}. Premium muddati mos ravishda kamaydi.")
     elif action == "orders":
-        orders = await PremiumOrder.filter(status=PremiumOrder.PENDING).order_by("-id").limit(10).select_related("user")
+        orders = await PremiumOrder.filter(status=PremiumOrder.PENDING, provider="manual").order_by("-id").limit(10).select_related("user")
         rows = []
         lines = ["🧾 <b>Kutilayotgan buyurtmalar</b> (oxirgi 10 ta)", ""]
         for o in orders:
@@ -183,10 +240,27 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
                                       reply_markup=InlineKeyboardMarkup(rows + list(BACK.inline_keyboard)))
 
 
+async def _card_page(s: PremiumSettings) -> tuple[str, InlineKeyboardMarkup]:
+    cards = "\n".join(f"💳 {kind.title()}: <code>{pretty_card(number)}</code>" for kind, number in cards_of(s).items()) or "💳 Karta: <b>kiritilmagan</b>"
+    auto = bool(cards_of(s)) and await watcher_alive()
+    text = (
+        "💳 <b>Karta to'lovi</b>\n\n"
+        f"Karta usuli: <b>{'🟢 yoqilgan' if s.card_enabled else '🔴 o`chirilgan, faqat Stars sotiladi'}</b>\n"
+        f"Avtomatik tasdiqlash: <b>{'🟢 ishlayapti' if auto else '🟡 ishlamayapti, buyurtmani siz tasdiqlaysiz'}</b>\n\n"
+        f"{cards}\n👤 Egasi: <b>{escape(s.card_owner or 'kiritilmagan')}</b>\n"
+        f"🔢 Noyob summa: narxga <b>{s.offset_min}–{s.offset_max}</b> so'm qo'shiladi"
+    ).replace("`", "'")
+    rows = [[("🔴 Kartani o'chirish" if s.card_enabled else "🟢 Kartani yoqish", "cardtoggle")],
+            [("💳 Karta raqami", "cardnum"), ("👤 Egasi", "cardowner")],
+            [("🔢 Eng kami", "num_offset_min"), ("🔢 Eng ko'pi", "num_offset_max")]]
+    return text, InlineKeyboardMarkup(
+        [[InlineKeyboardButton(label, callback_data=f"padm_{a}") for label, a in row] for row in rows] + list(BACK.inline_keyboard))
+
+
 async def _close_order(query, context, action: str) -> None:
     kind, order_id = action.split("_")
     if kind == "paid":
-        done = await complete_order(int(order_id))
+        done = await complete_order(int(order_id), allow_cancelled=True)
         if done is None:
             await query.answer("Bu buyurtma allaqachon yopilgan.", show_alert=True)
             return
@@ -312,6 +386,9 @@ async def premium_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE
             await reply(f"⚠️ {low} dan {high} gacha son yuboring.")
             return
         s = await PremiumSettings.get_settings()
+        if (field == "offset_min" and int(text) > s.offset_max) or (field == "offset_max" and int(text) < s.offset_min):
+            await reply(f"⚠️ Oraliq noto'g'ri bo'lib qoladi (hozir {s.offset_min}–{s.offset_max}).")
+            return
         setattr(s, field, int(text))
         await s.save(update_fields=[field])
         await done("✅ Saqlandi.")
@@ -324,6 +401,34 @@ async def premium_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE
         days, price = numbers
         await PremiumPlan.create(days=days, price=price)
         await done(f"✅ Tarif qo'shildi: <b>{days} kun — {format_price(price)}</b>")
+
+    elif state.startswith("PREM_STARS_"):
+        if not re.fullmatch(r"[0-9]{1,6}", text) or int(text) > MAX_STARS:
+            await reply(f"⚠️ 0 dan {MAX_STARS} gacha son yuboring.")
+            return
+        changed = await PremiumPlan.filter(id=int(state.removeprefix("PREM_STARS_"))).update(stars=int(text) or None)
+        await done("✅ Saqlandi." if changed else "⚠️ Bu tarif o'chirilgan.")
+
+    elif state == "PREM_CARDNUM":
+        s = await PremiumSettings.get_settings()
+        removing = re.fullmatch(r"-\s*(humo|uzcard)", text.lower())
+        if removing:
+            kind, number = removing.group(1), None
+        else:
+            parsed = parse_card(text)
+            if parsed is None:
+                await reply("⚠️ Karta raqami noto'g'ri. 16 ta raqamni tekshirib, qayta yuboring.")
+                return
+            kind, number = parsed
+        setattr(s, f"{kind}_card", number)
+        await s.save(update_fields=[f"{kind}_card"])
+        await done(f"✅ {kind.title()} kartasi {'saqlandi: <code>' + pretty_card(number) + '</code>' if number else 'o`chirildi'}".replace("`", "'"))
+
+    elif state == "PREM_CARDOWNER":
+        s = await PremiumSettings.get_settings()
+        s.card_owner = None if text == "-" else text[:128]
+        await s.save(update_fields=["card_owner"])
+        await done("✅ Saqlandi.")
 
     elif state == "PREM_CONTACT":
         contact = None if text == "-" else parse_contact(text)

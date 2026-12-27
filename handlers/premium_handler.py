@@ -1,5 +1,6 @@
 """Foydalanuvchi tomoni: 💎 Premium guruh, 🆓 Bepul guruh, admin bilan bog'lanish. Mantiq: services/premium.py."""
 import logging
+from datetime import timedelta
 from html import escape
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -7,10 +8,12 @@ from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from database import PremiumOrder, PremiumPlan, PremiumSettings, User
+from services.card_pay import PAY_MINUTES, cards_of, create_card_order, pretty_card, watcher_alive
 from services.catalog_stats import format_catalog, get_catalog_stats
 from services.premium import (
     format_minutes, format_price, format_until, is_premium, minutes_left, start_trial, user_label,
 )
+from handlers.stars_handler import send_stars_invoice
 from utils.decorators import ensure_channel_access, user_registered_required
 from utils.settings import ADMIN_ID, MANAGER_ID
 
@@ -23,8 +26,14 @@ def contact_url(settings: PremiumSettings) -> str | None:
     return f"https://t.me/{settings.contact}" if settings.contact else None
 
 
+def plan_label(plan, card_enabled: bool = True) -> str:
+    if not card_enabled:
+        return f"{plan.days} kun — ⭐ {plan.stars}"
+    return f"{plan.days} kun — {format_price(plan.price)}" + (f" yoki ⭐ {plan.stars}" if plan.stars else "")
+
+
 async def build_premium_page(user: User, settings: PremiumSettings) -> tuple[str, InlineKeyboardMarkup]:
-    plans = await PremiumPlan.all().order_by("days", "id")
+    plans = [p for p in await PremiumPlan.all().order_by("days", "id") if p.stars or settings.card_enabled]
     active = is_premium(user)
     title = escape(settings.premium_chat_title or "Premium guruh")
 
@@ -45,7 +54,7 @@ async def build_premium_page(user: User, settings: PremiumSettings) -> tuple[str
     if not active and not user.trial_used and settings.trial_minutes > 0:
         rows.append([InlineKeyboardButton(f"🎁 {format_minutes(settings.trial_minutes)} bepul sinab ko'rish", callback_data="prem_trial")])
     for plan in plans:
-        rows.append([InlineKeyboardButton(f"{plan.days} kun — {format_price(plan.price)}", callback_data=f"prem_plan_{plan.id}")])
+        rows.append([InlineKeyboardButton(plan_label(plan, settings.card_enabled), callback_data=f"prem_plan_{plan.id}")])
     if settings.referral_days > 0:
         rows.append([InlineKeyboardButton(f"🤝 Do'st taklif qilib {settings.referral_days} kun olish", callback_data="prem_ref")])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
@@ -77,7 +86,7 @@ def referral_text(bot_username: str, telegram_id: int, settings: PremiumSettings
 
 @user_registered_required
 async def premium_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """prem_open | prem_trial | prem_plan_<id> | prem_ref | prem_join"""
+    """prem_open | prem_trial | prem_plan_<id> | prem_stars_<id> | prem_card_<id> | prem_help_<buyurtma> | prem_ref | prem_join"""
     query = update.callback_query
     try:
         await query.answer()
@@ -120,12 +129,30 @@ async def premium_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await send(f"🎁 <b>Sinov boshlandi!</b>\n\n⏳ {format_minutes(settings.trial_minutes)} — {format_until(until)} gacha.", rows)
         await open_pending_movie(update, context)
 
-    elif data.startswith("prem_plan_"):
-        plan = await PremiumPlan.get_or_none(id=int(data.removeprefix("prem_plan_")))
+    elif data.startswith(("prem_plan_", "prem_stars_", "prem_card_")):
+        method, plan_id = data.removeprefix("prem_").split("_")
+        plan = await PremiumPlan.get_or_none(id=int(plan_id))
         if plan is None:
             await send("⚠️ Bu tarif endi mavjud emas. Premium sahifasini qayta oching.")
             return
-        await _create_order(context, user, plan, settings, send)
+        if not plan.stars and not settings.card_enabled:
+            await send("⚠️ Bu tarif hozircha sotilmayapti.")
+        elif method == "plan" and plan.stars and settings.card_enabled:
+            await send(
+                f"💎 <b>{plan.days} kun premium</b>\n\nTo'lov usulini tanlang:\n"
+                "• <b>Stars</b>: avtomatik, premium darhol yoqiladi\n• <b>Karta</b>: Humo yoki Uzcard",
+                [[InlineKeyboardButton(f"⭐ {plan.stars} Stars — darhol", callback_data=f"prem_stars_{plan.id}")],
+                 [InlineKeyboardButton(f"💳 Karta — {format_price(plan.price)}", callback_data=f"prem_card_{plan.id}")]],
+            )
+        elif plan.stars and (method == "stars" or not settings.card_enabled):
+            await send_stars_invoice(context.bot, user, plan)
+        elif cards_of(settings) and await watcher_alive():
+            await _send_card_order(user, plan, settings, send)
+        else:
+            await _create_order(context, user, plan, settings, send)
+
+    elif data.startswith("prem_help_"):
+        await _card_help(context, user, int(data.removeprefix("prem_help_")), send)
 
 
 async def open_pending_movie(update, context) -> None:
@@ -144,9 +171,9 @@ async def open_pending_movie(update, context) -> None:
 
 
 async def _create_order(context, user, plan, settings, send) -> None:
-    """Hozircha to'lovni admin tasdiqlaydi. To'lov tizimi ulanganda shu yerda to'lov havolasi beriladi."""
+    """Karta orqali: to'lovni admin tasdiqlaydi. Avtomatik yo'l — handlers/stars_handler.py."""
     order = await PremiumOrder.filter(
-        user_id=user.id, status=PremiumOrder.PENDING, days=plan.days, price=plan.price,
+        user_id=user.id, status=PremiumOrder.PENDING, provider="manual", days=plan.days, price=plan.price,
     ).first()
     is_new = order is None
     if is_new:
@@ -171,6 +198,49 @@ async def _create_order(context, user, plan, settings, send) -> None:
                 InlineKeyboardButton("❌ Bekor qilish", callback_data=f"padm_cancel_{order.id}"),
             ]]),
             parse_mode="HTML",
+        )
+
+
+async def _send_card_order(user, plan, settings, send) -> None:
+    """Karta orqali avtomatik to'lov: noyob summa beriladi, tushganini cardwatch.py ko'radi."""
+    order = await create_card_order(user, plan, settings)
+    if order is None:
+        await send("⏳ Hozir to'lov qilayotganlar ko'p. 10–15 daqiqadan keyin qayta urinib ko'ring.")
+        return
+    cards = "\n".join(f"💳 {kind.title()}: <code>{pretty_card(number)}</code>" for kind, number in cards_of(settings).items())
+    owner = f"\n👤 {escape(settings.card_owner)}" if settings.card_owner else ""
+    until = order.created_at + timedelta(minutes=PAY_MINUTES)
+    await send(
+        f"🧾 <b>Buyurtma #{order.id}</b> — {plan.days} kun\n\n{cards}{owner}\n\n"
+        f"💰 Aynan shu summani o'tkazing:\n<code>{order.pay_amount}</code> so'm\n\n"
+        f"⚠️ Oxirgi raqamlari ham muhim: to'lovingiz shu bo'yicha topiladi. {format_price(plan.price)} yuborsangiz, "
+        f"avtomatik yoqilmaydi.\n⏳ {format_until(until)[-5:]} gacha to'lang. Tushishi bilan premium o'zi yoqiladi.",
+        [[InlineKeyboardButton("❓ To'ladim, lekin yoqilmadi", callback_data=f"prem_help_{order.id}")]],
+    )
+
+
+async def _card_help(context, user, order_id: int, send) -> None:
+    order = await PremiumOrder.get_or_none(id=order_id, user_id=user.id, provider="card")
+    if order is None:
+        return
+    if order.status == PremiumOrder.PAID:
+        await send("✅ Bu buyurtma to'langan, premium yoqilgan.")
+        return
+    settings = await PremiumSettings.get_settings()
+    url = contact_url(settings)
+    await send("🔎 Adminga xabar berildi. To'lov chekini tayyorlab turing." + (" Tezroq hal qilish uchun yozing 👇" if url else ""),
+               [[InlineKeyboardButton("💬 Adminga yozish", url=url)]] if url else None)
+    # Tugma qayta bosilsa adminlar takroriy xabar olmaydi
+    asked = context.user_data.setdefault("card_help", [])
+    if order.id in asked:
+        return
+    asked.append(order.id)
+    for admin_id in {ADMIN_ID, MANAGER_ID}:
+        await context.bot.send_message(
+            chat_id=admin_id, parse_mode="HTML",
+            text=f"❓ <b>«To'ladim, lekin yoqilmadi»</b>\n\n👤 {user_label(user)}\n🧾 #{order.id} · {order.days} kun · "
+                 f"<b>{format_price(order.pay_amount)}</b>\n\nKartani tekshirib, pul tushgan bo'lsa tasdiqlang:",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ To'landi", callback_data=f"padm_paid_{order.id}")]]),
         )
 
 

@@ -143,7 +143,7 @@ async def _ensure_premium_schema(conn):
         'CREATE TABLE IF NOT EXISTS "premium_order" ('
         '"id" SERIAL PRIMARY KEY, "days" INT NOT NULL, "price" BIGINT NOT NULL, '
         '"status" VARCHAR(16) NOT NULL DEFAULT \'pending\', "provider" VARCHAR(32) NOT NULL DEFAULT \'manual\', '
-        '"external_id" VARCHAR(128) UNIQUE, "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(), "paid_at" TIMESTAMPTZ, '
+        '"external_id" VARCHAR(255) UNIQUE, "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(), "paid_at" TIMESTAMPTZ, '
         '"user_id" INT NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE)',
         'CREATE INDEX IF NOT EXISTS "idx_premium_order_user" ON "premium_order" ("user_id")',
         'CREATE TABLE IF NOT EXISTS "premium_grant" ('
@@ -154,6 +154,21 @@ async def _ensure_premium_schema(conn):
         # Har daqiqalik "muddati tugaganlar" tekshiruvi butun "user" jadvalini o'qimasligi uchun
         'CREATE INDEX IF NOT EXISTS "idx_user_premium_member" ON "user" ("premium_until") '
         'WHERE "premium_chat_id" IS NOT NULL',
+        # Telegram Stars
+        'ALTER TABLE "premium_plan" ADD COLUMN IF NOT EXISTS "stars" INT',
+        'ALTER TABLE "premium_order" ADD COLUMN IF NOT EXISTS "stars" INT',
+        'ALTER TABLE "premium_order" ALTER COLUMN "external_id" TYPE VARCHAR(255)',
+        # Karta orqali avtomatik to'lov
+        'ALTER TABLE "premium_settings" ADD COLUMN IF NOT EXISTS "card_enabled" BOOLEAN NOT NULL DEFAULT TRUE, '
+        'ADD COLUMN IF NOT EXISTS "humo_card" VARCHAR(16), ADD COLUMN IF NOT EXISTS "uzcard_card" VARCHAR(16), '
+        'ADD COLUMN IF NOT EXISTS "card_owner" VARCHAR(128), '
+        'ADD COLUMN IF NOT EXISTS "offset_min" INT NOT NULL DEFAULT 1, ADD COLUMN IF NOT EXISTS "offset_max" INT NOT NULL DEFAULT 20',
+        'ALTER TABLE "premium_order" ADD COLUMN IF NOT EXISTS "pay_amount" BIGINT',
+        'CREATE UNIQUE INDEX IF NOT EXISTS "uidx_premium_order_pay_amount" ON "premium_order" ("pay_amount") '
+        'WHERE "status" = \'pending\' AND "pay_amount" IS NOT NULL',
+        'CREATE TABLE IF NOT EXISTS "card_payment" ("id" SERIAL PRIMARY KEY, "source" VARCHAR(16) NOT NULL, '
+        '"message_id" BIGINT NOT NULL, "amount" BIGINT NOT NULL, "received_at" TIMESTAMPTZ NOT NULL, "order_id" INT, '
+        '"reviewed" BOOLEAN NOT NULL DEFAULT FALSE, UNIQUE ("source", "message_id"))',
     ):
         await conn.execute_query(sql)
     logger.info("✅ Premium ustun va jadvallari tekshirildi/yaratildi")

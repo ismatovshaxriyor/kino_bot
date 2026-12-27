@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, Forbidden, TelegramError
 from tortoise import timezone
+from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
 from database import PremiumGrant, PremiumOrder, PremiumSettings, User
@@ -82,10 +83,11 @@ async def start_trial(user_id: int, minutes: int) -> datetime | None:
         return await grant_premium(user_id, minutes, "trial", conn=conn)
 
 
-async def complete_order(order_id: int, *, external_id: str | None = None) -> tuple[PremiumOrder, datetime] | None:
+async def complete_order(order_id: int, *, external_id: str | None = None, allow_cancelled: bool = False) -> tuple[PremiumOrder, datetime] | None:
     """Buyurtmani to'langan deb belgilab, muddat beradi. Qayta chaqirilsa None — muddat ikki marta berilmaydi."""
+    open_statuses = [PremiumOrder.PENDING] + ([PremiumOrder.CANCELLED] if allow_cancelled else [])
     async with in_transaction() as conn:
-        changed = await PremiumOrder.filter(id=order_id, status=PremiumOrder.PENDING).using_db(conn).update(
+        changed = await PremiumOrder.filter(id=order_id, status__in=open_statuses).using_db(conn).update(
             status=PremiumOrder.PAID, paid_at=timezone.now(), external_id=external_id,
         )
         if not changed:
@@ -93,6 +95,46 @@ async def complete_order(order_id: int, *, external_id: str | None = None) -> tu
         order = await PremiumOrder.get(id=order_id, using_db=conn).select_related("user")
         until = await grant_premium(order.user_id, order.days * 1440, "order", conn=conn)
         return order, until
+
+
+async def complete_stars_payment(order_id: int, charge_id: str, stars: int) -> tuple[PremiumOrder, datetime] | None:
+    """Stars to'lovini hisoblaydi. Bitta charge_id faqat bir marta hisoblanadi (takror bo'lsa None)."""
+    if await PremiumOrder.filter(external_id=charge_id).exists():
+        return None
+    done = await complete_order(order_id, external_id=charge_id)
+    if done is not None:
+        return done
+    if await PremiumOrder.filter(external_id=charge_id).exists():
+        return None
+    # Bitta hisob ikki qurilmada bir vaqtda to'langan: pul ikki marta yechilgan, demak muddat ham ikkinchi marta beriladi
+    try:
+        async with in_transaction() as conn:
+            first = await PremiumOrder.get(id=order_id, using_db=conn).select_related("user")
+            order = await PremiumOrder.create(
+                user_id=first.user_id, days=first.days, price=0, stars=stars, provider="stars",
+                status=PremiumOrder.PAID, paid_at=timezone.now(), external_id=charge_id, using_db=conn,
+            )
+            until = await grant_premium(first.user_id, first.days * 1440, "order", conn=conn)
+            return await PremiumOrder.get(id=order.id, using_db=conn).select_related("user"), until
+    except IntegrityError:
+        return None
+
+
+async def refund_stars_order(bot, order_id: int) -> PremiumOrder | None:
+    """Stars'ni qaytaradi va berilgan muddatni ayiradi. Allaqachon qaytarilgan bo'lsa None; Telegram rad etsa TelegramError."""
+    order = await PremiumOrder.get_or_none(id=order_id, provider="stars", status=PremiumOrder.PAID).select_related("user")
+    if order is None:
+        return None
+    try:
+        await bot.refund_star_payment(user_id=order.user.telegram_id, telegram_payment_charge_id=order.external_id)
+    except BadRequest as e:
+        if "already_refunded" not in str(e).lower().replace(" ", "_"):
+            raise
+    async with in_transaction() as conn:
+        if not await PremiumOrder.filter(id=order_id, status=PremiumOrder.PAID).using_db(conn).update(status=PremiumOrder.REFUNDED):
+            return None
+        await grant_premium(order.user_id, -order.days * 1440, "refund", conn=conn)
+    return order
 
 
 async def reward_referrer(bot, telegram_id: int) -> None:
@@ -207,6 +249,8 @@ async def expire_members(bot) -> int:
 async def _expire_job(context) -> None:
     try:
         await expire_members(context.bot)
+        from services.card_pay import release_expired_orders
+        await release_expired_orders()
     except Exception:
         logger.exception("Premium muddatini tekshirishda xato")
 

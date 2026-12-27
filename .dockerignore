@@ -19,6 +19,10 @@ env
 # Maxfiy ma'lumotlar — runtime'da env_file orqali beriladi, image'ga bog'lanmaydi
 .env
 .env.*
+# Karta akkaunti sessiyasi va baza nusxalari
+state
+backups
+*.session
 
 # Migratsiyalar — konteynerga volume sifatida ulanadi / serverda generatsiya qilinadi
 migrations

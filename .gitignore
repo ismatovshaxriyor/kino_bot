@@ -213,3 +213,5 @@ migrations/
 
 # Yakuniy to'xtatish qulfi (runtime holat)
 state/
+*.session
+*.session-journal
