@@ -1,0 +1,67 @@
+from tortoise import fields, models
+
+
+class PremiumSettings(models.Model):
+    """Premium sozlamalari — bitta qatorli (singleton) jadval, hammasi admin paneldan o'zgartiriladi."""
+    id = fields.IntField(pk=True)
+    enabled = fields.BooleanField(default=False)          # yoqilmaguncha foydalanuvchi premiumni ko'rmaydi
+    trial_minutes = fields.IntField(default=20)           # 0 = sinov yo'q
+    referral_need = fields.IntField(default=1)            # nechta do'st uchun bonus beriladi
+    referral_days = fields.IntField(default=2)            # 0 = bonus yo'q
+    group_requires_sub = fields.BooleanField(default=True)  # premium guruhga kirishda kanallarga obuna shartmi
+    contact = fields.CharField(max_length=64, null=True)  # admin username'i (@siz)
+
+    premium_chat_id = fields.BigIntField(null=True)
+    premium_chat_title = fields.CharField(max_length=255, null=True)
+    premium_chat_link = fields.TextField(null=True)       # "qo'shilish so'rovi" havolasi (so'rovni bot tasdiqlaydi)
+    free_chat_id = fields.BigIntField(null=True)
+    free_chat_title = fields.CharField(max_length=255, null=True)
+    free_chat_link = fields.TextField(null=True)
+
+    class Meta:
+        table = "premium_settings"
+
+    @classmethod
+    async def get_settings(cls) -> "PremiumSettings":
+        settings, _ = await cls.get_or_create(id=1)
+        return settings
+
+
+class PremiumPlan(models.Model):
+    """Tarif: necha kun va necha so'm."""
+    id = fields.IntField(pk=True)
+    days = fields.IntField()
+    price = fields.BigIntField()  # so'm, butun son
+
+    class Meta:
+        table = "premium_plan"
+
+
+class PremiumOrder(models.Model):
+    """Xarid. Kun va narx buyurtma paytidagi holatda saqlanadi — tarif keyin o'zgarsa ham buyurtma o'zgarmaydi."""
+    PENDING, PAID, CANCELLED = "pending", "paid", "cancelled"
+
+    id = fields.IntField(pk=True)
+    user = fields.ForeignKeyField('models.User', related_name='premium_orders')
+    days = fields.IntField()
+    price = fields.BigIntField()
+    status = fields.CharField(max_length=16, default=PENDING)
+    provider = fields.CharField(max_length=32, default="manual")
+    external_id = fields.CharField(max_length=128, null=True, unique=True)  # to'lov tizimidagi tranzaksiya raqami
+    created_at = fields.DatetimeField(auto_now_add=True)
+    paid_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "premium_order"
+
+
+class PremiumGrant(models.Model):
+    """Berilgan har bir muddat tarixi: trial / referral / admin / order."""
+    id = fields.IntField(pk=True)
+    user = fields.ForeignKeyField('models.User', related_name='premium_grants')
+    source = fields.CharField(max_length=16)
+    minutes = fields.IntField()
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "premium_grant"

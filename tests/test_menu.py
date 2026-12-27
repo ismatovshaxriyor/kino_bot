@@ -54,6 +54,10 @@ USER_EXPECTED = {
     ub.BTN_TOP: "top_handler",
     ub.BTN_AI: "ai_assistant_handler",
     ub.BTN_REFERRAL: "referral_handler",
+    ub.BTN_PREMIUM: "premium_handler",
+    ub.BTN_FREE_GROUP: "free_group_handler",
+    ub.BTN_CONTACT: "contact_admin_handler",
+    ub.BTN_ADS: "advertise_handler",
 }
 
 
@@ -75,6 +79,7 @@ def test_user_buttons_do_not_hit_admin_handlers_and_admin_buttons_keep_theirs():
     assert route_of("🎬 Kinolar") == "get_movies"
     assert route_of("📊 Statistika") == "statistics_handler"
     assert route_of("🔙 Ortga") == "admin_back_handler"
+    assert route_of("💎 Premium sozlamalari") == "premium_admin_handler"
 
 
 def test_main_menu_has_exactly_three_buttons_and_submenus_have_back():

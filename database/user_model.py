@@ -25,6 +25,13 @@ class User(Model):
         'models.User', related_name='referrals', on_delete=fields.SET_NULL, null=True
     )
 
+    # Premium (services/premium.py)
+    premium_until = fields.DatetimeField(null=True)
+    premium_chat_id = fields.BigIntField(null=True)  # bot qaysi premium guruhga kiritgan (muddat tugasa shu yerdan chiqariladi)
+    trial_used = fields.BooleanField(default=False)
+    referral_rewarded = fields.BooleanField(default=False)  # shu odam uchun taklif qiluvchiga hisob yozilganmi
+    referral_points = fields.IntField(default=0)            # hali bonusga aylanmagan takliflar
+
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 

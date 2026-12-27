@@ -18,7 +18,9 @@ movie_card = importlib.import_module("utils.movie_card")
 start_mod = importlib.import_module("handlers.start_handler")
 channel_cb = importlib.import_module("callbacks.channel_callback")
 
-from database import Movie, User
+premium_mod = importlib.import_module("services.premium")
+
+from database import Movie, PremiumSettings, User
 from database.user_model import USER_TYPE
 
 
@@ -68,8 +70,17 @@ def gate(monkeypatch):
         return [[InlineKeyboardButton("Kanal", url="https://t.me/kanal")]]
 
     async def get_or_none(*a, **kw):
-        return SimpleNamespace(user_type=USER_TYPE.USER, telegram_id=500)
+        return SimpleNamespace(user_type=USER_TYPE.USER, telegram_id=500, premium_until=state.get("premium_until"))
 
+    async def get_settings():
+        return SimpleNamespace(enabled=state.get("premium_enabled", False), contact=None)
+
+    async def reward_referrer(bot, telegram_id):
+        state.setdefault("rewarded", []).append(telegram_id)
+
+    monkeypatch.setattr(PremiumSettings, "get_settings", get_settings)
+    monkeypatch.setattr(premium_mod, "reward_referrer", reward_referrer)
+    monkeypatch.setattr(User, "get", get_or_none)
     monkeypatch.setattr(cache_mod, "get_channels", get_channels)
     monkeypatch.setattr(checker_mod, "is_user_subscribed", is_user_subscribed)
     monkeypatch.setattr(checker_mod, "subscription_rows", subscription_rows)

@@ -29,7 +29,8 @@ def admin_required(func):
 
 
 async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TYPE, *,
-                                resume: str | None = None, action: str = "Botdan foydalanish") -> bool:
+                                resume: str | None = None, action: str = "Botdan foydalanish",
+                                allow_premium: bool = True) -> bool:
     """
     Foydalanuvchi barcha majburiy kanallarga a'zo bo'lsa True qaytaradi.
     A'zo bo'lmasa kanallar ro'yxatini ko'rsatadi va False qaytaradi (chaqiruvchi to'xtashi kerak).
@@ -38,9 +39,11 @@ async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TY
     menyu va ro'yxatlar tekshiruvsiz ishlaydi.
     resume — kino argumenti ("41", "movie_41" yoki "part_<id>"): a'zo bo'lgach "✅ Tekshirish"
     bosilganda shu kino o'zi ochiladi.
+    allow_premium=False — premium egasidan ham obuna so'raladi (premium guruhga kirishda).
     """
     from utils.cache import get_channels
     from utils.checker import is_user_subscribed
+    from services.premium import is_premium, reward_referrer
 
     # Oldingi to'silgan urinishdan qolgan kino endi eskirgan: "✅ Tekshirish" faqat oxirgi so'ralganini ochsin
     context.user_data.pop('pending_movie', None)
@@ -50,6 +53,7 @@ async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TY
 
     if not channels:
         # Kanallar yo'q bo'lsa, tekshiruvsiz o'tkazish
+        await reward_referrer(context.bot, user_id)
         return True
 
     # Admin yoki managerlar majburiy a'zolik tekshiruvidan ozod
@@ -59,6 +63,8 @@ async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TY
     from database.user_model import USER_TYPE
     user = await User.get_or_none(telegram_id=user_id)
     if user and user.user_type == USER_TYPE.ADMIN:
+        return True
+    if allow_premium and is_premium(user):
         return True
 
     # Har bir kanal uchun Telegram API so'rovi tarmoq orqali ketadi —
@@ -73,11 +79,17 @@ async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TY
         channel for channel, is_member in zip(channels, membership_results) if not is_member
     ]
     if not not_subscribed:
+        await reward_referrer(context.bot, user_id)
         return True
 
     # A'zo bo'lmagan kanallar (+ tekshirilmaydigan botlar) ro'yxatini ko'rsatish
     from utils.checker import is_bot_entry, subscription_rows
-    keyboard = InlineKeyboardMarkup(await subscription_rows(context.bot, channels, not_subscribed))
+    rows = await subscription_rows(context.bot, channels, not_subscribed)
+    if allow_premium:
+        from database import PremiumSettings
+        if (await PremiumSettings.get_settings()).enabled:
+            rows.append([InlineKeyboardButton("💎 Obunasiz ko'rish — Premium", callback_data="prem_open")])
+    keyboard = InlineKeyboardMarkup(rows)
     bot_hint = ("\n🤖 <i>Bot bo'lsa, unga o'tib /start bosing.</i>\n"
                 if any(is_bot_entry(ch) for ch in channels) else "")
 

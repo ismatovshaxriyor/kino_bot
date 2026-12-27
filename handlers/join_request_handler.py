@@ -15,6 +15,9 @@ async def channel_join_request_handler(update: Update, context: ContextTypes.DEF
     request = update.chat_join_request
     if not request:
         return
+    from services.premium import handle_premium_join_request
+    if await handle_premium_join_request(context.bot, request):
+        return
     channel = await Channels.get_or_none(channel_id=request.chat.id)
     if channel:
         await ChannelJoinRequest.get_or_create(channel=channel, telegram_id=request.from_user.id)

@@ -1,7 +1,7 @@
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
-from database import Genre, Movie, User
+from database import Genre, Movie, PremiumSettings, User
 from utils.decorators import channel_subscription_required, user_registered_required
 from utils.movie_card import movie_button_text
 
@@ -115,6 +115,14 @@ async def referral_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """🤝 Do'stlarni taklif qilish"""
     telegram_id = update.effective_user.id
     user = await User.get(telegram_id=telegram_id)
+    settings = await PremiumSettings.get_settings()
+    if settings.enabled and settings.referral_days > 0:
+        from handlers.premium_handler import referral_text
+        await update.message.reply_text(
+            referral_text(context.bot.username, telegram_id, settings, user.referral_points), parse_mode="HTML",
+        )
+        return
+
     referral_count = await User.filter(referred_by=user).count()
     referral_link = f"https://t.me/{context.bot.username}?start=ref_{telegram_id}"
 

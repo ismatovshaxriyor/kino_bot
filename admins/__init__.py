@@ -13,3 +13,5 @@ from .statistics_handler import *
 from .broadcast_handler import *
 from .file_checker_handler import *
 from .backup_handler import *
+from .premium_admin import premium_admin_handler, premium_admin_callback, premium_chat_shared_handler
+

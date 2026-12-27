@@ -16,8 +16,10 @@ from utils import ADMIN_ID, BOT_TOKEN, apply_redis_patch
 from utils import (
     BTN_MOVIES, BTN_SERIAL, BTN_CABINET, BTN_BACK_MAIN, BTN_MY_STATS, BTN_HISTORY,
     BTN_BY_NAME, BTN_BY_GENRE, BTN_BY_YEAR, BTN_TOP, BTN_AI, BTN_REFERRAL,
+    BTN_PREMIUM, BTN_FREE_GROUP, BTN_CONTACT, BTN_ADS,
 )
 from services.panel import panel_handler
+from services.premium import register_premium_jobs
 from services.server_monitor import server_status_handler, register_monitor_jobs
 from services.shutdown_mode import (
     CONFIRM_PATTERN, maintenance_guard, shutdown_command_handler, shutdown_confirm_handler,
@@ -49,6 +51,7 @@ async def _post_init(application):
     if application.job_queue:
         await reschedule_backup_job(application.job_queue)
         register_monitor_jobs(application.job_queue)
+        register_premium_jobs(application.job_queue)
 
 
 def main():
@@ -109,6 +112,8 @@ def main():
     bot.add_handler(MessageHandler(filters.Regex(r"📊 Statistika") & private_filter, statistics_handler))
     bot.add_handler(MessageHandler(filters.Regex(r"🔍 Tekshirish") & private_filter, file_check_handler))
     bot.add_handler(MessageHandler(filters.Regex(r"💾 Zaxira nusxa") & private_filter, backup_menu_handler))
+    bot.add_handler(MessageHandler(filters.Regex(r"💎 Premium sozlamalari") & private_filter, premium_admin_handler))
+    bot.add_handler(MessageHandler(filters.StatusUpdate.CHAT_SHARED & private_filter, premium_chat_shared_handler))
     bot.add_handler(MessageHandler(filters.Regex(r"🔙 Ortga") & private_filter, admin_back_handler))
 
     # User handlers - Only Private
@@ -125,6 +130,10 @@ def main():
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_TOP)) & private_filter, top_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_AI)) & private_filter, ai_assistant_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_REFERRAL)) & private_filter, referral_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_PREMIUM)) & private_filter, premium_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_FREE_GROUP)) & private_filter, free_group_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_CONTACT)) & private_filter, contact_admin_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_ADS)) & private_filter, advertise_handler))
 
     bot.add_handler(MessageHandler(filters.Document.ALL & ~filters.FORWARDED & private_filter, restore_receive_file_handler))
     bot.add_handler(MessageHandler((filters.TEXT | filters.FORWARDED) & ~filters.COMMAND & private_filter, message_handler))
@@ -144,6 +153,8 @@ def main():
     bot.add_handler(CallbackQueryHandler(backup_restore_cancel_callback, pattern=r"^backup_restore_cancel$"))
     bot.add_handler(CallbackQueryHandler(restore_confirm_callback, pattern=r"^backup_restore_(confirm|reject)$"))
     bot.add_handler(CallbackQueryHandler(backup_settings_callback, pattern=r"^backup_settings"))
+    bot.add_handler(CallbackQueryHandler(premium_callback, pattern=r"^prem_"))
+    bot.add_handler(CallbackQueryHandler(premium_admin_callback, pattern=r"^padm_"))
     bot.add_handler(CallbackQueryHandler(confirm_callback, pattern=r"^(confirm_|reject)"))
 
     bot.add_error_handler(error_handler)

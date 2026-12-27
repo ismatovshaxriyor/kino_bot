@@ -169,6 +169,11 @@ async def general_message_handler(update: Update, context: ContextTypes.DEFAULT_
     if state is None:
         return
 
+    if state.startswith("PREM_"):
+        from .premium_admin import premium_admin_input
+        await premium_admin_input(update, context)
+        return
+
     if state != "WAITING_CHANNEL_USERNAME" and not update.message.text:
         return
 

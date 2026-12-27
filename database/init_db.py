@@ -109,6 +109,55 @@ async def ensure_schema():
     except Exception as e:
         logger.warning("⚠️ user.referred_by_id indeksini yaratishda xato: %s", e)
 
+    await _ensure_premium_schema(conn)
+
+
+async def _ensure_premium_schema(conn):
+    """Premium ustun va jadvallari (idempotent). Xato yashirilmaydi: User modeli bu ustunlarsiz umuman ishlamaydi."""
+    exists = await conn.execute_query_dict(
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name = 'user' AND column_name = 'premium_until'"
+    )
+    if not exists:
+        # Bitta ALTER — ustunlar yo hammasi qo'shiladi, yo hech biri.
+        # referral_rewarded: eski takliflar TRUE bo'ladi, aks holda ular uchun birdaniga bonus berilib ketardi;
+        # keyin standart qiymat FALSE ga o'tkaziladi (yangi foydalanuvchilar uchun).
+        await conn.execute_query(
+            'ALTER TABLE "user" '
+            'ADD COLUMN IF NOT EXISTS "premium_chat_id" BIGINT, '
+            'ADD COLUMN IF NOT EXISTS "trial_used" BOOLEAN NOT NULL DEFAULT FALSE, '
+            'ADD COLUMN IF NOT EXISTS "referral_rewarded" BOOLEAN NOT NULL DEFAULT TRUE, '
+            'ADD COLUMN IF NOT EXISTS "referral_points" INT NOT NULL DEFAULT 0, '
+            'ADD COLUMN IF NOT EXISTS "premium_until" TIMESTAMPTZ'
+        )
+    await conn.execute_query('ALTER TABLE "user" ALTER COLUMN "referral_rewarded" SET DEFAULT FALSE')
+    for sql in (
+        'CREATE TABLE IF NOT EXISTS "premium_settings" ('
+        '"id" SERIAL PRIMARY KEY, "enabled" BOOLEAN NOT NULL DEFAULT FALSE, "trial_minutes" INT NOT NULL DEFAULT 20, '
+        '"referral_need" INT NOT NULL DEFAULT 1, "referral_days" INT NOT NULL DEFAULT 2, '
+        '"group_requires_sub" BOOLEAN NOT NULL DEFAULT TRUE, "contact" VARCHAR(64), '
+        '"premium_chat_id" BIGINT, "premium_chat_title" VARCHAR(255), "premium_chat_link" TEXT, '
+        '"free_chat_id" BIGINT, "free_chat_title" VARCHAR(255), "free_chat_link" TEXT)',
+        'CREATE TABLE IF NOT EXISTS "premium_plan" ('
+        '"id" SERIAL PRIMARY KEY, "days" INT NOT NULL, "price" BIGINT NOT NULL)',
+        'CREATE TABLE IF NOT EXISTS "premium_order" ('
+        '"id" SERIAL PRIMARY KEY, "days" INT NOT NULL, "price" BIGINT NOT NULL, '
+        '"status" VARCHAR(16) NOT NULL DEFAULT \'pending\', "provider" VARCHAR(32) NOT NULL DEFAULT \'manual\', '
+        '"external_id" VARCHAR(128) UNIQUE, "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(), "paid_at" TIMESTAMPTZ, '
+        '"user_id" INT NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE)',
+        'CREATE INDEX IF NOT EXISTS "idx_premium_order_user" ON "premium_order" ("user_id")',
+        'CREATE TABLE IF NOT EXISTS "premium_grant" ('
+        '"id" SERIAL PRIMARY KEY, "source" VARCHAR(16) NOT NULL, "minutes" INT NOT NULL, '
+        '"created_at" TIMESTAMPTZ NOT NULL DEFAULT now(), '
+        '"user_id" INT NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE)',
+        'CREATE INDEX IF NOT EXISTS "idx_premium_grant_user" ON "premium_grant" ("user_id")',
+        # Har daqiqalik "muddati tugaganlar" tekshiruvi butun "user" jadvalini o'qimasligi uchun
+        'CREATE INDEX IF NOT EXISTS "idx_user_premium_member" ON "user" ("premium_until") '
+        'WHERE "premium_chat_id" IS NOT NULL',
+    ):
+        await conn.execute_query(sql)
+    logger.info("✅ Premium ustun va jadvallari tekshirildi/yaratildi")
+
 
 async def post_init(application):
     await init_db()

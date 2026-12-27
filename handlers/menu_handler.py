@@ -7,7 +7,8 @@ from datetime import date
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from database import User, UserMovieHistory
+from database import PremiumSettings, User, UserMovieHistory
+from services.premium import format_minutes, format_until, is_premium, minutes_left
 from utils import get_user_keyboard, movies_menu_keyboard, cabinet_keyboard
 from utils.decorators import user_registered_required
 
@@ -27,11 +28,20 @@ async def movies_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def cabinet_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """👤 Kabinet — shaxsiy bo'lim menyusi."""
     context.user_data['state'] = None
+    settings = await PremiumSettings.get_settings()
+    user = await User.get(telegram_id=update.effective_user.id)
     await update.message.reply_text(
-        "👤 <b>Kabinet</b>\n\nShaxsiy bo'limni tanlang 👇",
-        reply_markup=cabinet_keyboard(),
+        f"👤 <b>Kabinet</b>\n\n{premium_status(user, settings.enabled)}Shaxsiy bo'limni tanlang 👇",
+        reply_markup=cabinet_keyboard(has_contact=bool(settings.contact)),
         parse_mode="HTML",
     )
+
+
+def premium_status(user, enabled: bool) -> str:
+    """Kabinetdagi premium qatori (premium yoqilmagan va muddat bo'lmasa bo'sh)."""
+    if is_premium(user):
+        return f"💎 Premium: yana <b>{format_minutes(minutes_left(user))}</b> ({format_until(user.premium_until)} gacha)\n\n"
+    return "💎 Premium: <b>yo'q</b>\n\n" if enabled else ""
 
 
 async def back_to_main_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):

@@ -17,5 +17,8 @@ from .menu_handler import (
     my_stats_handler,
 )
 from .top_handler import top_handler
+from .premium_handler import (
+    premium_handler, premium_callback, free_group_handler, contact_admin_handler, advertise_handler,
+)
 from .inline_query_handler import inline_query_handler, inline_movie_command_handler
 from .join_request_handler import channel_join_request_handler, channel_chat_member_handler

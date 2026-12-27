@@ -132,6 +132,17 @@ async def check_subscription_callback(update: Update, context: ContextTypes.DEFA
         channel for channel, is_member in zip(channels, membership_results) if not is_member
     ]
 
+    from services.premium import is_premium, reward_referrer
+    if not_subscribed and context.user_data.get('pending_movie'):
+        # So'rov chiqqandan keyin premium olgan odam kinosini obunasiz ochadi.
+        # pending_movie bo'lmasa (masalan premium guruhga kirish) obuna odatdagidek so'raladi.
+        user = await User.get_or_none(telegram_id=user_id)
+        if is_premium(user):
+            from handlers.premium_handler import open_pending_movie
+            await query.edit_message_text("💎 Premium faol. Kinoni yuklayapmiz...")
+            await open_pending_movie(update, context)
+            return
+
     if not_subscribed:
         from utils.checker import subscription_rows
         keyboard = InlineKeyboardMarkup(await subscription_rows(context.bot, channels, not_subscribed))
@@ -161,6 +172,8 @@ async def check_subscription_callback(update: Update, context: ContextTypes.DEFA
                 "Endi botdan foydalanish uchun /start bosing."
             )
             return
+
+        await reward_referrer(context.bot, user_id)
 
         pending_movie = context.user_data.pop('pending_movie', None)
         if pending_movie:
