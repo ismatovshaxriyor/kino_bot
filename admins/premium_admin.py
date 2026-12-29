@@ -22,6 +22,7 @@ from services.card_pay import cards_of, confirm_payment, parse_card, pretty_card
 from services.premium import (
     complete_order, format_minutes, format_price, format_until, grant_premium, refund_stars_order, user_label,
 )
+from services.premium_stats import DEFAULT_PERIOD, PERIODS, premium_stats_text
 from utils.admin_btns import get_admin_keyboard
 from utils.settings import ADMIN_ID, MANAGER_ID
 
@@ -92,6 +93,7 @@ async def _page() -> tuple[str, InlineKeyboardMarkup]:
 
     rows = [
         [b("🔴 O'chirish" if s.enabled else "🟢 Yoqish", "toggle")],
+        [b("📊 Statistika", "stats")],
         [b("🎁 Sinov vaqti", "num_trial_minutes")],
         [b("🤝 Do'stlar soni", "num_referral_need"), b("🤝 Bonus kunlari", "num_referral_days")],
         [b("➕ Tarif qo'shish", "planadd"), b("🗑 Tarif o'chirish", "plans")],
@@ -157,6 +159,13 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
     await query.answer()
     if action == "home":
         await show_home()
+    elif action == "stats" or action.startswith("stats_"):
+        period = action.removeprefix("stats").removeprefix("_")
+        period = period if period in PERIODS else DEFAULT_PERIOD
+        buttons = [InlineKeyboardButton(f"• {name} •" if key == period else name, callback_data=f"padm_stats_{key}")
+                   for key, (name, _days) in PERIODS.items()]
+        await query.edit_message_text(await premium_stats_text(context.bot, period), parse_mode="HTML",
+                                      reply_markup=InlineKeyboardMarkup([buttons] + list(BACK.inline_keyboard)))
     elif action == "subtoggle":
         s = await PremiumSettings.get_settings()
         s.group_requires_sub = not s.group_requires_sub
