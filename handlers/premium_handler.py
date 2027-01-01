@@ -14,16 +14,14 @@ from services.premium import (
     format_minutes, format_price, format_until, is_premium, minutes_left, start_trial, user_label,
 )
 from handlers.stars_handler import send_stars_invoice
+from handlers.support_handler import contact_rows
 from utils.decorators import ensure_channel_access, user_registered_required
+from utils.profile import refresh_profile
 from utils.settings import ADMIN_ID, MANAGER_ID
 
 logger = logging.getLogger(__name__)
 
-UNAVAILABLE = "💎 Premium hozircha ishga tushirilmagan."
-
-
-def contact_url(settings: PremiumSettings) -> str | None:
-    return f"https://t.me/{settings.contact}" if settings.contact else None
+UNAVAILABLE = "👑 VIP hozircha ishga tushirilmagan."
 
 
 def plan_label(plan, card_enabled: bool = True) -> str:
@@ -35,28 +33,28 @@ def plan_label(plan, card_enabled: bool = True) -> str:
 async def build_premium_page(user: User, settings: PremiumSettings) -> tuple[str, InlineKeyboardMarkup]:
     plans = [p for p in await PremiumPlan.all().order_by("days", "id") if p.stars or settings.card_enabled]
     active = is_premium(user)
-    title = escape(settings.premium_chat_title or "Premium guruh")
+    title = escape(settings.premium_chat_title or "VIP guruh")
 
-    lines = [f"💎 <b>{title}</b>", ""]
+    lines = [f"👑 <b>{title}</b>", ""]
     if active:
-        lines += [f"✅ Premium faol: yana <b>{format_minutes(minutes_left(user))}</b>",
+        lines += [f"✅ VIP faol: yana <b>{format_minutes(minutes_left(user))}</b>",
                   f"⏳ Tugash vaqti: {format_until(user.premium_until)}", ""]
-    lines.append("Premium nima beradi:")
-    lines.append("• kinolarni kanallarga obuna bo'lmasdan ko'rasiz")
+    lines.append("VIP nima beradi:")
+    lines += ["• 👑 VIP kinolarni ochasiz", "• kinolarni kanallarga obuna bo'lmasdan ko'rasiz"]
     if settings.premium_chat_id:
-        lines.append("• yopiq premium guruhga kirasiz")
+        lines.append("• yopiq VIP guruhga kirasiz")
     if plans:
         lines += ["", "Muddatni uzaytirish uchun tarifni tanlang 👇" if active else "Tarifni tanlang 👇"]
 
     rows = []
     if active and settings.premium_chat_id:
-        rows.append([InlineKeyboardButton("🚪 Premium guruhga kirish", callback_data="prem_join")])
-    if not active and not user.trial_used and settings.trial_minutes > 0:
-        rows.append([InlineKeyboardButton(f"🎁 {format_minutes(settings.trial_minutes)} bepul sinab ko'rish", callback_data="prem_trial")])
+        rows.append([InlineKeyboardButton("🚪 VIP guruhga kirish", callback_data="prem_join")])
     for plan in plans:
         rows.append([InlineKeyboardButton(plan_label(plan, settings.card_enabled), callback_data=f"prem_plan_{plan.id}")])
     if settings.referral_days > 0:
         rows.append([InlineKeyboardButton(f"🤝 Do'st taklif qilib {settings.referral_days} kun olish", callback_data="prem_ref")])
+    if not active and not user.trial_used and settings.trial_minutes > 0:  # asosiy taklif tarif, sinov eng pastda
+        rows.append([InlineKeyboardButton(f"🎁 {format_minutes(settings.trial_minutes)} bepul sinash", callback_data="prem_trial")])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
@@ -77,7 +75,7 @@ def referral_text(bot_username: str, telegram_id: int, settings: PremiumSettings
     condition = "Har bir do'stingiz" if need == 1 else f"Har {need} ta do'stingiz"
     progress = f"\n📊 Bonusgacha: <b>{points}/{need}</b>" if need > 1 else ""
     return (
-        f"🤝 <b>Do'st taklif qiling — {settings.referral_days} kun premium oling</b>\n\n"
+        f"🤝 <b>Do'st taklif qiling — {settings.referral_days} kun VIP oling</b>\n\n"
         f"👇 Sizning havolangiz:\nhttps://t.me/{bot_username}?start=ref_{telegram_id}\n\n"
         f"{condition} uchun <b>{settings.referral_days} kun</b> beriladi. "
         f"Do'stingiz botga birinchi marta kirishi, kanallarga obuna bo'lishi va kino ochishi kerak.{progress}"
@@ -96,6 +94,7 @@ async def premium_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     settings = await PremiumSettings.get_settings()
     user = await User.get(telegram_id=update.effective_user.id)
+    await refresh_profile(user, update.effective_user)  # adminga boradigan @username eskirmasin
 
     async def send(text, rows=None):
         await context.bot.send_message(
@@ -123,24 +122,25 @@ async def premium_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if settings.trial_minutes > 0 and not is_premium(user):
             until = await start_trial(user.id, settings.trial_minutes)
         if until is None:
-            await send("ℹ️ Bepul sinov faqat bir marta beriladi va premium faol bo'lmaganda ishlaydi.")
+            await send("ℹ️ Bepul sinov faqat bir marta beriladi va VIP faol bo'lmaganda ishlaydi.")
             return
-        rows = [[InlineKeyboardButton("🚪 Premium guruhga kirish", callback_data="prem_join")]] if settings.premium_chat_id else None
-        await send(f"🎁 <b>Sinov boshlandi!</b>\n\n⏳ {format_minutes(settings.trial_minutes)} — {format_until(until)} gacha.", rows)
+        rows = [[InlineKeyboardButton("🚪 VIP guruhga kirish", callback_data="prem_join")]] if settings.premium_chat_id else None
+        await send(f"🎁 <b>Sinov boshlandi!</b>\n\n⏳ {format_minutes(settings.trial_minutes)} — {format_until(until)} gacha.\n\n"
+                   "Kinolarni kanallarga obuna bo'lmasdan ko'rasiz. 👑 VIP kinolar sinovda ochilmaydi.", rows)
         await open_pending_movie(update, context)
 
     elif data.startswith(("prem_plan_", "prem_stars_", "prem_card_")):
         method, plan_id = data.removeprefix("prem_").split("_")
         plan = await PremiumPlan.get_or_none(id=int(plan_id))
         if plan is None:
-            await send("⚠️ Bu tarif endi mavjud emas. Premium sahifasini qayta oching.")
+            await send("⚠️ Bu tarif endi mavjud emas. VIP sahifasini qayta oching.")
             return
         if not plan.stars and not settings.card_enabled:
             await send("⚠️ Bu tarif hozircha sotilmayapti.")
         elif method == "plan" and plan.stars and settings.card_enabled:
             await send(
-                f"💎 <b>{plan.days} kun premium</b>\n\nTo'lov usulini tanlang:\n"
-                "• <b>Stars</b>: avtomatik, premium darhol yoqiladi\n• <b>Karta</b>: Humo yoki Uzcard",
+                f"👑 <b>{plan.days} kun VIP</b>\n\nTo'lov usulini tanlang:\n"
+                "• <b>Stars</b>: avtomatik, VIP darhol yoqiladi\n• <b>Karta</b>: Humo yoki Uzcard",
                 [[InlineKeyboardButton(f"⭐ {plan.stars} Stars — darhol", callback_data=f"prem_stars_{plan.id}")],
                  [InlineKeyboardButton(f"💳 Karta — {format_price(plan.price)}", callback_data=f"prem_card_{plan.id}")]],
             )
@@ -179,12 +179,11 @@ async def _create_order(context, user, plan, settings, send) -> None:
     if is_new:
         order = await PremiumOrder.create(user=user, days=plan.days, price=plan.price)
 
-    url = contact_url(settings)
     await send(
         f"🧾 <b>Buyurtma #{order.id}</b>\n\n📅 Muddat: <b>{plan.days} kun</b>\n💰 Narxi: <b>{format_price(plan.price)}</b>\n\n"
-        + ("To'lov qilish uchun adminga yozing va buyurtma raqamini ayting. " if url else "Admin siz bilan bog'lanadi. ")
-        + "To'lov tasdiqlangach premium o'zi yoqiladi.",
-        [[InlineKeyboardButton("💬 Adminga yozish", url=url)]] if url else None,
+        "To'lov qilish uchun adminga yozing va buyurtma raqamini ayting. "
+        "To'lov tasdiqlangach VIP o'zi yoqiladi.",
+        contact_rows(settings),
     )
     if not is_new:
         return  # tugma qayta bosilsa adminlar takroriy xabar olmaydi
@@ -214,7 +213,7 @@ async def _send_card_order(user, plan, settings, send) -> None:
         f"🧾 <b>Buyurtma #{order.id}</b> — {plan.days} kun\n\n{cards}{owner}\n\n"
         f"💰 Aynan shu summani o'tkazing:\n<code>{order.pay_amount}</code> so'm\n\n"
         f"⚠️ Oxirgi raqamlari ham muhim: to'lovingiz shu bo'yicha topiladi. {format_price(plan.price)} yuborsangiz, "
-        f"avtomatik yoqilmaydi.\n⏳ {format_until(until)[-5:]} gacha to'lang. Tushishi bilan premium o'zi yoqiladi.",
+        f"avtomatik yoqilmaydi.\n⏳ {format_until(until)[-5:]} gacha to'lang. Tushishi bilan VIP o'zi yoqiladi.",
         [[InlineKeyboardButton("❓ To'ladim, lekin yoqilmadi", callback_data=f"prem_help_{order.id}")]],
     )
 
@@ -224,12 +223,13 @@ async def _card_help(context, user, order_id: int, send) -> None:
     if order is None:
         return
     if order.status == PremiumOrder.PAID:
-        await send("✅ Bu buyurtma to'langan, premium yoqilgan.")
+        await send("✅ Bu buyurtma to'langan, VIP yoqilgan.")
         return
     settings = await PremiumSettings.get_settings()
-    url = contact_url(settings)
-    await send("🔎 Adminga xabar berildi. To'lov chekini tayyorlab turing." + (" Tezroq hal qilish uchun yozing 👇" if url else ""),
-               [[InlineKeyboardButton("💬 Adminga yozish", url=url)]] if url else None)
+    if order.status == PremiumOrder.REJECTED:
+        await send(f"🔎 Admin #{order.id} bo'yicha pul tushganini topmadi. To'lagan bo'lsangiz, chekni yuboring 👇", contact_rows(settings))
+        return
+    await send("🔎 Adminga xabar berildi. Tezroq hal bo'lishi uchun to'lov chekini yuboring 👇", contact_rows(settings))
     # Tugma qayta bosilsa adminlar takroriy xabar olmaydi
     asked = context.user_data.setdefault("card_help", [])
     if order.id in asked:
@@ -240,20 +240,23 @@ async def _card_help(context, user, order_id: int, send) -> None:
             chat_id=admin_id, parse_mode="HTML",
             text=f"❓ <b>«To'ladim, lekin yoqilmadi»</b>\n\n👤 {user_label(user)}\n🧾 #{order.id} · {order.days} kun · "
                  f"<b>{format_price(order.pay_amount)}</b>\n\nKartani tekshirib, pul tushgan bo'lsa tasdiqlang:",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ To'landi", callback_data=f"padm_paid_{order.id}")]]),
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ To'landi", callback_data=f"padm_paid_{order.id}"),
+                InlineKeyboardButton("❌ Pul tushmagan", callback_data=f"padm_nopay_{order.id}"),
+            ]]),
         )
 
 
 async def _join_premium_chat(update, context, user, settings, send) -> None:
     if not is_premium(user):
-        await send("💎 Guruhga kirish uchun premium kerak.",
-                   [[InlineKeyboardButton("💎 Premium olish", callback_data="prem_open")]] if settings.enabled else None)
+        await send("👑 Guruhga kirish uchun VIP kerak.",
+                   [[InlineKeyboardButton("👑 VIP olish", callback_data="prem_open")]] if settings.enabled else None)
         return
     if not settings.premium_chat_id or not settings.premium_chat_link:
-        await send("⚠️ Premium guruh hali ulanmagan. Muddatingiz saqlanadi.")
+        await send("⚠️ VIP guruh hali ulanmagan. Muddatingiz saqlanadi.")
         return
     if settings.group_requires_sub and not await ensure_channel_access(
-        update, context, action="Premium guruhga kirish", allow_premium=False,
+        update, context, action="VIP guruhga kirish", allow_premium=False,
     ):
         return
     try:
@@ -262,9 +265,9 @@ async def _join_premium_chat(update, context, user, settings, send) -> None:
             chat_id=settings.premium_chat_id, user_id=user.telegram_id, only_if_banned=True,
         )
     except TelegramError as e:
-        logger.warning("Premium guruhda blokni olib bo'lmadi (%s): %s", user.telegram_id, e)
+        logger.warning("VIP guruhda blokni olib bo'lmadi (%s): %s", user.telegram_id, e)
     await send("👇 Tugmani bosib, qo'shilish so'rovini yuboring. Bot uni darhol tasdiqlaydi.",
-               [[InlineKeyboardButton("🚪 Premium guruhga kirish", url=settings.premium_chat_link)]])
+               [[InlineKeyboardButton("🚪 VIP guruhga kirish", url=settings.premium_chat_link)]])
 
 
 @user_registered_required
@@ -286,28 +289,6 @@ async def free_group_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if settings.free_chat_link:
         rows.append([InlineKeyboardButton("🚪 Guruhga kirish", url=settings.free_chat_link)])
     if settings.enabled:
-        rows.append([InlineKeyboardButton("💎 Premiumga o'tish", callback_data="prem_open")])
+        rows.append([InlineKeyboardButton("👑 VIP'ga o'tish", callback_data="prem_open")])
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(rows) if rows else None, parse_mode="HTML")
 
-
-async def _contact_reply(update, context, text: str) -> None:
-    context.user_data['state'] = None
-    url = contact_url(await PremiumSettings.get_settings())
-    if not url:
-        await update.message.reply_text("⚠️ Admin manzili hali kiritilmagan.")
-        return
-    await update.message.reply_text(
-        text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💬 Adminga yozish", url=url)]]), parse_mode="HTML",
-    )
-
-
-@user_registered_required
-async def contact_admin_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """📞 Admin bilan bog'lanish."""
-    await _contact_reply(update, context, "📞 <b>Admin bilan bog'lanish</b>\n\nSavol yoki taklifingiz bo'lsa, yozing 👇")
-
-
-@user_registered_required
-async def advertise_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """🗞 Reklama berish."""
-    await _contact_reply(update, context, "🗞 <b>Botga reklama berish</b>\n\nNarx va shartlarni admin aytadi. Reklamangiz haqida qisqacha yozing 👇")

@@ -12,6 +12,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, Forbidden, TelegramError
 from tortoise import timezone
 from tortoise.exceptions import IntegrityError
+from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from database import PremiumGrant, PremiumOrder, PremiumSettings, User
@@ -57,6 +58,18 @@ def minutes_left(user) -> int:
     return ceil((user.premium_until - timezone.now()).total_seconds() / 60) if is_premium(user) else 0
 
 
+async def has_vip_access(user) -> bool:
+    """👑 VIP kinolarni ocha oladimi: muddat faol va u sinovdan kelmagan.
+
+    Sinov faqat muddat yo'qligida boshlanadi, keyingi har qanday kun (xarid, taklif, sovg'a) uning ustiga qo'shiladi.
+    Shuning uchun oxirgi berilgan muddat sinov bo'lsa, odam hozir faqat sinovda.
+    """
+    if not is_premium(user):
+        return False
+    last = await PremiumGrant.filter(user_id=user.id).exclude(source="refund").order_by("-id").first()
+    return last is None or last.source != "trial"
+
+
 # ---------- muddat berish ----------
 
 async def grant_premium(user_id: int, minutes: int, source: str, *, conn=None) -> datetime:
@@ -76,16 +89,18 @@ async def grant_premium(user_id: int, minutes: int, source: str, *, conn=None) -
 
 
 async def start_trial(user_id: int, minutes: int) -> datetime | None:
-    """Sinovni bir marta beradi; avval ishlatilgan bo'lsa None."""
+    """Sinovni bir marta beradi; avval ishlatilgan yoki muddat hozir faol bo'lsa None."""
     async with in_transaction() as conn:
-        if not await User.filter(id=user_id, trial_used=False).using_db(conn).update(trial_used=True):
+        if not await User.filter(
+            Q(premium_until__isnull=True) | Q(premium_until__lte=timezone.now()), id=user_id, trial_used=False,
+        ).using_db(conn).update(trial_used=True):
             return None
         return await grant_premium(user_id, minutes, "trial", conn=conn)
 
 
 async def complete_order(order_id: int, *, external_id: str | None = None, allow_cancelled: bool = False) -> tuple[PremiumOrder, datetime] | None:
     """Buyurtmani to'langan deb belgilab, muddat beradi. Qayta chaqirilsa None — muddat ikki marta berilmaydi."""
-    open_statuses = [PremiumOrder.PENDING] + ([PremiumOrder.CANCELLED] if allow_cancelled else [])
+    open_statuses = PremiumOrder.UNPAID if allow_cancelled else (PremiumOrder.PENDING,)
     async with in_transaction() as conn:
         changed = await PremiumOrder.filter(id=order_id, status__in=open_statuses).using_db(conn).update(
             status=PremiumOrder.PAID, paid_at=timezone.now(), external_id=external_id,
@@ -166,7 +181,7 @@ async def reward_referrer(bot, telegram_id: int) -> None:
                 until = await grant_premium(referrer.id, settings.referral_days * 1440, "referral", conn=conn)
 
         if until:
-            text = (f"🎉 <b>Do'stingiz botga qo'shildi!</b>\n\nSizga <b>{settings.referral_days} kun</b> premium berildi.\n"
+            text = (f"🎉 <b>Do'stingiz botga qo'shildi!</b>\n\nSizga <b>{settings.referral_days} kun</b> VIP berildi.\n"
                     f"⏳ Amal qiladi: <b>{format_until(until)}</b> gacha")
         else:
             text = f"👍 Do'stingiz botga qo'shildi! Bonusgacha yana <b>{need - points}</b> ta do'st qoldi."
@@ -197,11 +212,11 @@ async def handle_premium_join_request(bot, request) -> bool:
             await bot.decline_chat_join_request(chat_id=request.chat.id, user_id=telegram_id)
             await bot.send_message(
                 chat_id=telegram_id,
-                text="💎 Bu guruh faqat premium foydalanuvchilar uchun. Premium olish uchun pastdagi tugmani bosing.",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💎 Premium olish", callback_data="prem_open")]]),
+                text="👑 Bu guruh faqat VIP foydalanuvchilar uchun. VIP olish uchun pastdagi tugmani bosing.",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("👑 VIP olish", callback_data="prem_open")]]),
             )
     except TelegramError as e:
-        logger.warning("Premium guruh so'rovini hal qilib bo'lmadi (%s): %s", telegram_id, e)
+        logger.warning("VIP guruh so'rovini hal qilib bo'lmadi (%s): %s", telegram_id, e)
     return True
 
 
@@ -216,10 +231,10 @@ async def _remove_from_chat(bot, chat_id: int, telegram_id: int) -> bool:
         # Guruh admini yoki guruhda yo'q odam — chiqaradigan narsa yo'q, har daqiqa urinavermaymiz
         if any(s in text for s in ("administrator of the chat", "chat owner", "user not found", "participant_id_invalid", "chat not found", "bot was kicked")):
             return True
-        logger.warning("Premium guruhdan chiqarib bo'lmadi (%s, %s): %s", chat_id, telegram_id, e)
+        logger.warning("VIP guruhdan chiqarib bo'lmadi (%s, %s): %s", chat_id, telegram_id, e)
         return False
     except TelegramError as e:
-        logger.warning("Premium guruhdan chiqarishda vaqtinchalik xato (%s): %s", telegram_id, e)
+        logger.warning("VIP guruhdan chiqarishda vaqtinchalik xato (%s): %s", telegram_id, e)
         return False
 
 
@@ -239,8 +254,8 @@ async def expire_members(bot) -> int:
         removed += 1
         await bot.send_message(
             chat_id=user.telegram_id,
-            text="⏰ <b>Premium muddatingiz tugadi.</b>\n\nDavom ettirish uchun pastdagi tugmani bosing.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💎 Premiumni uzaytirish", callback_data="prem_open")]]),
+            text="⏰ <b>VIP muddatingiz tugadi.</b>\n\nDavom ettirish uchun pastdagi tugmani bosing.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("👑 VIP'ni uzaytirish", callback_data="prem_open")]]),
             parse_mode="HTML",
         )
     return removed
@@ -252,7 +267,7 @@ async def _expire_job(context) -> None:
         from services.card_pay import release_expired_orders
         await release_expired_orders()
     except Exception:
-        logger.exception("Premium muddatini tekshirishda xato")
+        logger.exception("VIP muddatini tekshirishda xato")
 
 
 def register_premium_jobs(job_queue) -> None:
@@ -260,5 +275,6 @@ def register_premium_jobs(job_queue) -> None:
 
 
 def user_label(user) -> str:
-    name = escape(user.first_name or "Nomsiz")
+    # Ism ham havola: username o'zgargan yoki yo'q bo'lsa ham profil ochiladi
+    name = f'<a href="tg://user?id={user.telegram_id}">{escape(user.first_name or "Nomsiz")}</a>'
     return f"{name}{f' (@{user.username})' if user.username else ''} · <code>{user.telegram_id}</code>"

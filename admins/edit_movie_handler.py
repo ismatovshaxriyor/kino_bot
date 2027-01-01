@@ -1,7 +1,7 @@
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler, CallbackQueryHandler, MessageHandler, filters, CommandHandler
 
-from database import Countries, Genre, LanguageEnum, Movie, QualityEnum, DEFAULT_LANGUAGE
+from database import Countries, Genre, LanguageEnum, Movie, PremiumSettings, QualityEnum, DEFAULT_LANGUAGE
 from utils.decorators import admin_required
 from utils import error_notificator, get_movies_page
 from utils.movie_card import parse_parts_link
@@ -10,9 +10,17 @@ from admins.movie_handlers import get_movies_keyboard
 SELECTING_ACTION, WAITING_INPUT, SELECTING_PART_ACTION, \
 WAITING_PART_YEAR, WAITING_PART_DESC, WAITING_PART_DURATION, \
 SELECTING_PART_QUALITY = range(7)
+
+
+async def warn_if_vip_is_off(bot, chat_id: int, movie) -> None:
+    """VIP sotuvi o'chiq botda kino VIP qilinsa, uni hech kim ocholmaydi — admin buni bilsin."""
+    if movie.is_vip and not (await PremiumSettings.get_settings()).enabled:
+        await bot.send_message(chat_id=chat_id, text="⚠️ VIP sotuvi hozir o'chiq: bu kinoni adminlardan boshqa hech kim ocholmaydi.")
+
+
 EDIT_MENU_PATTERN = (
     r"^(cancel_edit$|delete_confirm$|delete_yes$|delete_no$|"
-    r"edit_field_(name|year|code|duration|genres|countries|quality|lang|desc|link|series|file|parts)$|"
+    r"edit_field_(name|year|code|duration|genres|countries|quality|lang|desc|link|series|vip|file|parts)$|"
     r"set_quality_|set_lang_|"
     r"edit_genre_toggle_|edit_country_toggle_|"
     r"edit_genre_confirm$|edit_country_confirm$|"
@@ -170,6 +178,8 @@ async def start_edit_movie(update: Update, context: ContextTypes.DEFAULT_TYPE, m
         [InlineKeyboardButton(f"🔗 Qolgan qismlari havolasi{' ✅' if movie.parts_link else ''}", callback_data="edit_field_link")],
         *([[InlineKeyboardButton(f"📺 Serial: {series_label}", callback_data="edit_field_series")]]
           if not movie.parent_movie_id else []),
+        *([[InlineKeyboardButton(f"👑 VIP kino: {'✅ Ha' if movie.is_vip else '❌ Yo`q'}".replace("`", "'"), callback_data="edit_field_vip")]]
+          if not movie.parent_movie_id else []),
         [InlineKeyboardButton("🎥 Video almashtirish", callback_data="edit_field_file")],
 
         [InlineKeyboardButton(f"🎬 Qismlar: {await Movie.filter(parent_movie=movie).count()} ta", callback_data="edit_field_parts")],
@@ -280,6 +290,16 @@ async def select_field_callback(update: Update, context: ContextTypes.DEFAULT_TY
         if movie:
             movie.is_series = not movie.is_series
             await movie.save(update_fields=["is_series"])
+        return await start_edit_movie(update, context, movie_id=movie_id)
+
+    # 👑 VIP belgisi: qismlar ota-kinodan meros oladi (utils/movie_card.py::is_vip_movie)
+    if data == "edit_field_vip":
+        movie_id = context.user_data.get('edit_movie_id')
+        movie = await Movie.get_or_none(movie_id=movie_id)
+        if movie:
+            movie.is_vip = not movie.is_vip
+            await movie.save(update_fields=["is_vip"])
+            await warn_if_vip_is_off(context.bot, update.effective_chat.id, movie)
         return await start_edit_movie(update, context, movie_id=movie_id)
 
     if data == "edit_field_genres":

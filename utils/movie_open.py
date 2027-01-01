@@ -6,17 +6,24 @@ Callback'larda update.message bo'lmaydi, shuning uchun hammasi bot + chat_id orq
 from telegram.error import BadRequest
 
 from database import Movie, User, UserMovieHistory
+from utils.decorators import can_open_movie, send_vip_prompt
 from utils.movie_card import (
     build_movie_card,
     build_parts_list_card,
     get_child_parts,
     is_privileged,
+    is_protected,
     send_linked_series_card,
 )
 
 
 async def open_movie(bot, chat_id: int, user: User, movie: Movie, *, user_id: int, bot_username: str) -> None:
     """Link serial → karta; qismli kino → qismlar ro'yxati; qismsiz kino → video + karta (tarixga yoziladi)."""
+    # Obunadan keyingi "✅ Tekshirish" va sinov ham shu yerdan o'tadi: VIP kino ular orqali ochilib ketmasin
+    if not await can_open_movie(user, movie, user_id):
+        await send_vip_prompt(bot, chat_id, user, movie)
+        return
+
     child_parts = await get_child_parts(movie)
 
     if movie.is_linked_series:
@@ -44,6 +51,7 @@ async def open_movie(bot, chat_id: int, user: User, movie: Movie, *, user_id: in
             await bot.send_video(
                 chat_id=chat_id, video=movie.file_id, caption=caption,
                 parse_mode="HTML", reply_markup=reply_markup,
+                protect_content=await is_protected(movie, user, user_id),
             )
             return
         except BadRequest:

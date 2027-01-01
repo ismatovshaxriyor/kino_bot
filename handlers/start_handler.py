@@ -7,6 +7,7 @@ from telegram.ext import ContextTypes
 
 from database import User
 from utils import error_notificator, get_user_keyboard
+from utils.profile import refresh_profile
 
 
 # Start rasmi: loyiha ildiziga nisbatan yo'l. Boshqa bot nusxasida .env dagi START_IMAGE bilan almashtiriladi.
@@ -85,6 +86,9 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             defaults['referred_by'] = referrer
 
         user, created = await User.get_or_create(telegram_id=telegram_id, defaults=defaults)
+
+        if not created:
+            await refresh_profile(user, update.effective_chat)
 
         if start_arg.isdecimal():
             from handlers.inline_query_handler import inline_movie_command_handler

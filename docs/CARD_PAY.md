@@ -7,7 +7,7 @@ akkauntidagi **@HUMOcardbot** / **@CardXabarBot** xabaridan ko'radi va premiumni
 
 1. Karta egasi o'z Telegramida @HUMOcardbot (Humo) yoki @CardXabarBot (Uzcard) ga kartasini ulaydi va xabarlarni yoqadi.
 2. Karta egasi <https://my.telegram.org> → *API development tools* da ilova ochadi (`api_id`, `api_hash`).
-3. Botda (faqat `ADMIN_ID`/`MANAGER_ID`) *💎 Premium sozlamalari → 💳 Karta to'lovi*:
+3. Botda (faqat `ADMIN_ID`/`MANAGER_ID`) *👑 VIP sozlamalari → 💳 Karta to'lovi*:
    - *🔑 API kalit*: `api_id` va `api_hash` bitta xabarda (yoki serverda
      `bash scripts/card_keys.sh /root/kino_bot /root/kino_bot2`: chatga yozilmaydi, ikkala botga birdan tushadi);
    - *🔗 Akkauntni ulash*: chiqqan QR kodni karta egasi *Telegram → Sozlamalar → Qurilmalar → Qurilma ulash* orqali

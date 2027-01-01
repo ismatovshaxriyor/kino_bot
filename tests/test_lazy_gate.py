@@ -169,7 +169,7 @@ def test_stale_movie_is_forgotten_once_access_is_granted(gate):
 
 def test_plain_start_after_blocked_movie_shows_menu_not_gate(gate, monkeypatch):
     async def get_or_create(**kw):
-        return SimpleNamespace(telegram_id=500), False
+        return SimpleNamespace(telegram_id=500, first_name="Ali", last_name=None, username=None), False
 
     async def no_photo(*a, **kw):
         raise OSError

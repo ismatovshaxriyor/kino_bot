@@ -16,6 +16,7 @@ from telegram.ext import (
     CommandHandler, filters,
 )
 
+from admins.edit_movie_handler import warn_if_vip_is_off
 from database import Movie
 from utils.decorators import admin_required
 from utils import get_linked_series_page
@@ -30,7 +31,7 @@ LS_COLLECT_LINKS, LS_SELECT_LINK_EDIT, LS_RECEIVE_LINK_EDIT = range(9)
 LS_EDIT_MENU, LS_EDIT_WAITING_INPUT, LS_EDIT_WAITING_POSTER, LS_EDIT_WAITING_LINK = range(9, 13)
 
 LS_EDIT_MENU_PATTERN = (
-    r"^ls:(edit_name_\d+|edit_year_\d+|edit_code_\d+|edit_desc_\d+|edit_poster_\d+|"
+    r"^ls:(edit_name_\d+|edit_year_\d+|edit_code_\d+|edit_desc_\d+|edit_poster_\d+|vip_\d+|"
     r"parts_\d+|add_link_\d+|edit_link_\d+|delete_link_\d+|"
     r"delete_confirm_\d+|delete_yes_\d+|delete_no_\d+|"
     r"back_to_view_\d+|back_to_list)$"
@@ -502,6 +503,7 @@ async def ls_view(update: Update, context: ContextTypes.DEFAULT_TYPE, movie_id: 
          InlineKeyboardButton(f"📥 Kod: {movie.movie_code or '-'}", callback_data=f"ls:edit_code_{movie_id}")],
         [InlineKeyboardButton("📝 Tavsifni o'zgartirish", callback_data=f"ls:edit_desc_{movie_id}")],
         [InlineKeyboardButton("🖼 Rasmni almashtirish", callback_data=f"ls:edit_poster_{movie_id}")],
+        [InlineKeyboardButton("👑 VIP kino: " + ("✅ Ha" if movie.is_vip else "❌ Yo'q"), callback_data=f"ls:vip_{movie_id}")],
         [InlineKeyboardButton(f"🔗 Qismlar: {parts_count} ta", callback_data=f"ls:parts_{movie_id}")],
         [InlineKeyboardButton("🗑 O'chirish", callback_data=f"ls:delete_confirm_{movie_id}")],
         [InlineKeyboardButton("🔙 Ortga", callback_data="ls:back_to_list")],
@@ -552,6 +554,14 @@ async def ls_edit_menu_callback(update: Update, context: ContextTypes.DEFAULT_TY
         await context.bot.send_message(update.effective_chat.id, "🔗 <b>Link seriallar ro'yxati</b>", reply_markup=keyboard, parse_mode="HTML")
         context.user_data.clear()
         return ConversationHandler.END
+
+    if data.startswith("ls:vip_"):
+        movie = await Movie.get_or_none(movie_id=int(data.removeprefix("ls:vip_")))
+        if movie:
+            movie.is_vip = not movie.is_vip
+            await movie.save(update_fields=["is_vip"])
+            await warn_if_vip_is_off(context.bot, update.effective_chat.id, movie)
+        return await ls_view(update, context, movie_id=int(data.removeprefix("ls:vip_")))
 
     if data.startswith("ls:delete_confirm_"):
         movie_id = int(data.removeprefix("ls:delete_confirm_"))

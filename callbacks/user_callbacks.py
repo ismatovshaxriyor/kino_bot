@@ -11,7 +11,7 @@ from tortoise.exceptions import IntegrityError
 from database import Genre, Movie, Rating, User, UserMovieHistory
 from utils import get_user_keyboard
 from utils.settings import MOVIES_PER_PAGE, ADMIN_ID, MANAGER_ID
-from utils.decorators import ensure_channel_access, user_registered_required
+from utils.decorators import ensure_movie_access, user_registered_required
 from utils.error_notificator import error_notificator
 from utils.movie_card import (
     movie_button_text,
@@ -19,6 +19,7 @@ from utils.movie_card import (
     build_parts_list_card,
     get_child_parts,
     is_privileged,
+    is_protected,
     movie_caption,
     send_linked_series_card,
 )
@@ -94,6 +95,7 @@ async def _send_movie(update: Update, context: ContextTypes.DEFAULT_TYPE, movie:
                 caption=caption,
                 parse_mode="HTML",
                 reply_markup=reply_markup,
+                protect_content=await is_protected(movie, user, update.effective_user.id),
             )
         except BadRequest as e:
             await error_notificator.notify(context, e, update)
@@ -253,7 +255,7 @@ async def user_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text("⚠️ Kino topilmadi.")
             return
 
-        if not await ensure_channel_access(update, context, resume=f"part_{movie_id}", action="Kinoni ko'rish"):
+        if not await ensure_movie_access(update, context, movie, resume=f"part_{movie_id}"):
             return
 
         user = await User.get(telegram_id=update.effective_user.id)
@@ -306,7 +308,7 @@ async def user_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _safe_answer(query, "⚠️ Kino topilmadi.", show_alert=True)
             return
 
-        if not await ensure_channel_access(update, context, resume=f"part_{movie_id}", action="Kinoni ko'rish"):
+        if not await ensure_movie_access(update, context, movie, resume=f"part_{movie_id}"):
             return
 
         user = await User.get(telegram_id=update.effective_user.id)

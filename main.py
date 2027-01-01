@@ -16,7 +16,7 @@ from utils import ADMIN_ID, BOT_TOKEN, apply_redis_patch
 from utils import (
     BTN_MOVIES, BTN_SERIAL, BTN_CABINET, BTN_BACK_MAIN, BTN_MY_STATS, BTN_HISTORY,
     BTN_BY_NAME, BTN_BY_GENRE, BTN_BY_YEAR, BTN_TOP, BTN_AI, BTN_REFERRAL,
-    BTN_PREMIUM, BTN_FREE_GROUP, BTN_CONTACT, BTN_ADS,
+    BTN_PREMIUM, BTN_PREMIUM_OLD, BTN_FREE_GROUP, BTN_CONTACT, BTN_ADS,
 )
 from services.panel import panel_handler
 from services.premium import register_premium_jobs
@@ -84,6 +84,12 @@ def main():
         filters.User(ADMIN_ID) & filters.TEXT & filters.ChatType.PRIVATE & filters.Regex(CONFIRM_PATTERN),
         shutdown_confirm_handler,
     ), group=-1)
+    # Adminga murojaat: rasm/fayl ham kutiladi, shuning uchun qolgan hamma handlerdan oldin qaraladi
+    bot.add_handler(MessageHandler(
+        (filters.TEXT | filters.PHOTO | filters.VIDEO | filters.Document.ALL | filters.VOICE | filters.AUDIO
+         | filters.VIDEO_NOTE | filters.Sticker.ALL) & filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE,
+        support_input,
+    ), group=-1)
     bot.add_handler(CommandHandler("shutdown", shutdown_command_handler, filters=filters.ChatType.PRIVATE))
     bot.add_handler(InlineQueryHandler(inline_query_handler))
     bot.add_handler(ChatJoinRequestHandler(channel_join_request_handler))
@@ -116,7 +122,7 @@ def main():
     bot.add_handler(MessageHandler(filters.Regex(r"📊 Statistika") & private_filter, statistics_handler))
     bot.add_handler(MessageHandler(filters.Regex(r"🔍 Tekshirish") & private_filter, file_check_handler))
     bot.add_handler(MessageHandler(filters.Regex(r"💾 Zaxira nusxa") & private_filter, backup_menu_handler))
-    bot.add_handler(MessageHandler(filters.Regex(r"💎 Premium sozlamalari") & private_filter, premium_admin_handler))
+    bot.add_handler(MessageHandler(filters.Regex(r"👑 VIP sozlamalari|💎 Premium sozlamalari") & private_filter, premium_admin_handler))
     bot.add_handler(MessageHandler(filters.StatusUpdate.CHAT_SHARED & private_filter, premium_chat_shared_handler))
     bot.add_handler(MessageHandler(filters.Regex(r"🔙 Ortga") & private_filter, admin_back_handler))
 
@@ -135,6 +141,7 @@ def main():
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_AI)) & private_filter, ai_assistant_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_REFERRAL)) & private_filter, referral_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_PREMIUM)) & private_filter, premium_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_PREMIUM_OLD)) & private_filter, premium_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_FREE_GROUP)) & private_filter, free_group_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_CONTACT)) & private_filter, contact_admin_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_ADS)) & private_filter, advertise_handler))
@@ -158,6 +165,7 @@ def main():
     bot.add_handler(CallbackQueryHandler(restore_confirm_callback, pattern=r"^backup_restore_(confirm|reject)$"))
     bot.add_handler(CallbackQueryHandler(backup_settings_callback, pattern=r"^backup_settings"))
     bot.add_handler(CallbackQueryHandler(premium_callback, pattern=r"^prem_"))
+    bot.add_handler(CallbackQueryHandler(support_callback, pattern=r"^sup_"))
     bot.add_handler(CallbackQueryHandler(premium_admin_callback, pattern=r"^padm_"))
     bot.add_handler(CallbackQueryHandler(confirm_callback, pattern=r"^(confirm_|reject)"))
 

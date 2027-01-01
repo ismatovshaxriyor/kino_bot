@@ -29,6 +29,8 @@ class Movie(models.Model):
     # "📺 Serial" bo'limida chiqadimi? Faqat ✏️ Tahrirlash orqali belgilanadi (ota-kino uchun).
     # Ustun init_db.ensure_schema() orqali qo'shiladi; birinchi marta qismli kinolar avtomatik belgilanadi.
     is_series = fields.BooleanField(default=False)
+    # 👑 VIP kino: faqat muddati faol (sinovdan tashqari) odam ochadi. Ota-kinoda turadi, qismlari meros oladi.
+    is_vip = fields.BooleanField(default=False)
     # Root kino "link asosidagi serial"mi? (rasm ixtiyoriy bo'lgani uchun
     # poster_file_id mavjudligiga tayanib bo'lmaydi — aniq belgi kerak)
     is_linked_series = fields.BooleanField(default=False)

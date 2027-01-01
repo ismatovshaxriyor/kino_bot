@@ -10,6 +10,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, U
 from telegram.ext import ContextTypes
 
 from database import PremiumOrder, PremiumSettings, User
+from handlers.support_handler import contact_rows
 from services.premium import complete_stars_payment, format_until, user_label
 from utils.settings import ADMIN_ID, MANAGER_ID
 
@@ -29,8 +30,8 @@ async def send_stars_invoice(bot, user, plan) -> None:
     ).first() or await PremiumOrder.create(user=user, days=plan.days, price=0, stars=plan.stars, provider="stars")
     await bot.send_invoice(
         chat_id=user.telegram_id,
-        title=f"Premium — {plan.days} kun",
-        description="To'lovdan keyin premium darhol yoqiladi.",
+        title=f"VIP — {plan.days} kun",
+        description="To'lovdan keyin VIP darhol yoqiladi.",
         payload=f"prem:{order.id}",
         currency="XTR",
         prices=[LabeledPrice(f"{plan.days} kun", plan.stars)],
@@ -48,7 +49,7 @@ async def pre_checkout_handler(update: Update, context: ContextTypes.DEFAULT_TYP
     if valid and (await PremiumSettings.get_settings()).enabled:
         await query.answer(ok=True)
     else:
-        await query.answer(ok=False, error_message="Bu hisob eskirgan yoki to'langan. Premium sahifasidan yangisini oching.")
+        await query.answer(ok=False, error_message="Bu hisob eskirgan yoki to'langan. VIP sahifasidan yangisini oching.")
 
 
 async def successful_payment_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -63,11 +64,11 @@ async def successful_payment_handler(update: Update, context: ContextTypes.DEFAU
         done = await complete_stars_payment(order_id, charge_id, payment.total_amount)
     except Exception as e:
         logger.exception("Stars to'lovini yozib bo'lmadi: user=%s charge=%s", telegram_id, charge_id)
-        await update.message.reply_text("⚠️ To'lov qabul qilindi, lekin premium yoqilmadi. Admin xabardor qilindi, tez orada hal qiladi.")
+        await update.message.reply_text("⚠️ To'lov qabul qilindi, lekin VIP yoqilmadi. Admin xabardor qilindi, tez orada hal qiladi.")
         for admin_id in {ADMIN_ID, MANAGER_ID}:
             await context.bot.send_message(
                 chat_id=admin_id, parse_mode="HTML",
-                text=f"🚨 <b>Stars to'landi, lekin premium berilmadi!</b>\n\n👤 <code>{telegram_id}</code>\n⭐ {payment.total_amount}\n"
+                text=f"🚨 <b>Stars to'landi, lekin VIP berilmadi!</b>\n\n👤 <code>{telegram_id}</code>\n⭐ {payment.total_amount}\n"
                      f"🧾 <code>{charge_id}</code>\nXato: {type(e).__name__}\n\nPremium sozlamalari → «Foydalanuvchiga kun berish» orqali bering.",
             )
         return
@@ -76,10 +77,10 @@ async def successful_payment_handler(update: Update, context: ContextTypes.DEFAU
 
     order, until = done
     settings = await PremiumSettings.get_settings()
-    markup = InlineKeyboardMarkup([[InlineKeyboardButton("🚪 Premium guruhga kirish", callback_data="prem_join")]]) \
+    markup = InlineKeyboardMarkup([[InlineKeyboardButton("🚪 VIP guruhga kirish", callback_data="prem_join")]]) \
         if settings.premium_chat_id else None
     await update.message.reply_text(
-        f"✅ <b>To'lov qabul qilindi!</b>\n\n💎 {order.days} kun premium yoqildi.\n⏳ {format_until(until)} gacha",
+        f"✅ <b>To'lov qabul qilindi!</b>\n\n👑 {order.days} kun VIP yoqildi.\n⏳ {format_until(until)} gacha",
         reply_markup=markup, parse_mode="HTML",
     )
     for admin_id in {ADMIN_ID, MANAGER_ID}:
@@ -94,17 +95,7 @@ async def paysupport_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
     settings = await PremiumSettings.get_settings()
     user = await User.get_or_none(telegram_id=update.effective_user.id)
     orders = await PremiumOrder.filter(user_id=user.id, status=PremiumOrder.PAID).order_by("-id").limit(3) if user else []
-    lines = ["💬 <b>To'lov bo'yicha yordam</b>", "", "Premium yoqilmagan bo'lsa yoki pulni qaytarmoqchi bo'lsangiz, adminga buyurtma raqamini yozing."]
+    lines = ["💬 <b>To'lov bo'yicha yordam</b>", "", "VIP yoqilmagan bo'lsa yoki pulni qaytarmoqchi bo'lsangiz, adminga buyurtma raqamini yozing."]
     if orders:
         lines += ["", "Oxirgi to'lovlaringiz:"] + [f"• #{o.id} — {o.days} kun, {format_until(o.paid_at)}" for o in orders]
-    if settings.contact:
-        markup = InlineKeyboardMarkup([[InlineKeyboardButton("💬 Adminga yozish", url=f"https://t.me/{settings.contact}")]])
-    else:
-        markup = None
-        for admin_id in {ADMIN_ID, MANAGER_ID}:
-            await context.bot.send_message(
-                chat_id=admin_id, parse_mode="HTML",
-                text=f"💬 To'lov bo'yicha yordam so'raldi: {user_label(user) if user else update.effective_user.id}",
-            )
-        lines += ["", "Admin xabardor qilindi."]
-    await update.message.reply_text("\n".join(lines), reply_markup=markup, parse_mode="HTML")
+    await update.message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(contact_rows(settings)), parse_mode="HTML")

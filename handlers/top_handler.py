@@ -9,6 +9,7 @@ from database import Movie
 from utils.settings import MOVIES_PER_PAGE
 from utils.ttl_cache import AsyncTTLCache
 from utils.decorators import user_registered_required
+from utils.movie_card import movie_icon
 
 TOP_FILTERS = {
     "views": "Ko'rishlar bo'yicha",
@@ -120,7 +121,7 @@ async def get_top_keyboard(filter_type: str = "rating", page: int = 1):
     btns = []
     for movie in current_movies:
         metric = _movie_metric(movie, filter_type)
-        text = f"{metric} 🎬 {movie.movie_name} ({movie.movie_year or '?'})"
+        text = f"{metric} {movie_icon(movie)} {movie.movie_name} ({movie.movie_year or '?'})"
         btns.append([InlineKeyboardButton(text, callback_data=f"umovie_{movie.movie_id}")])
 
     nav_row = []

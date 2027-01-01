@@ -139,7 +139,7 @@ async def check_subscription_callback(update: Update, context: ContextTypes.DEFA
         user = await User.get_or_none(telegram_id=user_id)
         if is_premium(user):
             from handlers.premium_handler import open_pending_movie
-            await query.edit_message_text("💎 Premium faol. Kinoni yuklayapmiz...")
+            await query.edit_message_text("👑 VIP faol. Kinoni yuklayapmiz...")
             await open_pending_movie(update, context)
             return
 

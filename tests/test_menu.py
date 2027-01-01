@@ -55,6 +55,7 @@ USER_EXPECTED = {
     ub.BTN_AI: "ai_assistant_handler",
     ub.BTN_REFERRAL: "referral_handler",
     ub.BTN_PREMIUM: "premium_handler",
+    ub.BTN_PREMIUM_OLD: "premium_handler",
     ub.BTN_FREE_GROUP: "free_group_handler",
     ub.BTN_CONTACT: "contact_admin_handler",
     ub.BTN_ADS: "advertise_handler",
@@ -79,14 +80,15 @@ def test_user_buttons_do_not_hit_admin_handlers_and_admin_buttons_keep_theirs():
     assert route_of("🎬 Kinolar") == "get_movies"
     assert route_of("📊 Statistika") == "statistics_handler"
     assert route_of("🔙 Ortga") == "admin_back_handler"
-    assert route_of("💎 Premium sozlamalari") == "premium_admin_handler"
+    assert route_of("👑 VIP sozlamalari") == route_of("💎 Premium sozlamalari") == "premium_admin_handler"
 
 
 def test_main_menu_has_exactly_three_buttons_and_submenus_have_back():
     assert texts(ub.user_btns) == [ub.BTN_MOVIES, ub.BTN_SERIAL, ub.BTN_CABINET]
     assert ub.BTN_BACK_MAIN in texts(ub.movies_menu_btns) and ub.BTN_BACK_MAIN in texts(ub.cabinet_btns)
     assert set(texts(ub.movies_menu_btns)) == {ub.BTN_BY_YEAR, ub.BTN_BY_GENRE, ub.BTN_TOP, ub.BTN_BY_NAME, ub.BTN_BACK_MAIN}
-    assert set(texts(ub.cabinet_btns)) == {ub.BTN_MY_STATS, ub.BTN_HISTORY, ub.BTN_AI, ub.BTN_REFERRAL, ub.BTN_BACK_MAIN}
+    assert set(texts(ub.cabinet_btns)) == {ub.BTN_MY_STATS, ub.BTN_HISTORY, ub.BTN_AI, ub.BTN_REFERRAL,
+                                             ub.BTN_CONTACT, ub.BTN_ADS, ub.BTN_BACK_MAIN}
 
 
 def test_old_keyboard_buttons_still_work_for_users_who_have_not_refreshed_their_menu():

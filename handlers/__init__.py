@@ -18,8 +18,7 @@ from .menu_handler import (
 )
 from .top_handler import top_handler
 from .stars_handler import pre_checkout_handler, successful_payment_handler, paysupport_handler
-from .premium_handler import (
-    premium_handler, premium_callback, free_group_handler, contact_admin_handler, advertise_handler,
-)
+from .premium_handler import premium_handler, premium_callback, free_group_handler
+from .support_handler import contact_admin_handler, advertise_handler, support_callback, support_input
 from .inline_query_handler import inline_query_handler, inline_movie_command_handler
 from .join_request_handler import channel_join_request_handler, channel_chat_member_handler

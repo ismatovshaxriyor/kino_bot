@@ -17,6 +17,7 @@ from tortoise import timezone
 
 from database import CardPayment, PremiumOrder, PremiumPlan, PremiumSettings, User
 from cardwatch import load_api, save_api
+from handlers.support_handler import contact_rows
 from services import card_login
 from services.card_pay import cards_of, confirm_payment, parse_card, pretty_card, watcher_alive
 from services.premium import (
@@ -24,6 +25,7 @@ from services.premium import (
 )
 from services.premium_stats import DEFAULT_PERIOD, PERIODS, premium_stats_text
 from utils.admin_btns import get_admin_keyboard
+from utils.movie_card import parse_parts_link
 from utils.settings import ADMIN_ID, MANAGER_ID
 
 logger = logging.getLogger(__name__)
@@ -39,7 +41,7 @@ NUMBER_FIELDS = {
     "referral_need": ("🤝 Bonus uchun nechta do'st taklif qilish kerak?", 1, 1000),
     "offset_max": ("🔢 Noyob summa uchun narxga eng ko'pi bilan necha so'm qo'shilsin?\n\nBir vaqtda shuncha odam to'lay oladi.", 1, 1000),
     "offset_min": ("🔢 Noyob summa nechadan boshlansin? (odatda 1; ikki bot bitta kartaga ulansa, ikkinchisida 11)", 1, 1000),
-    "referral_days": ("🤝 Taklif uchun necha <b>kun</b> premium berilsin? (0 — bonus yo'q)", 0, 365),
+    "referral_days": ("🤝 Taklif uchun necha <b>kun</b> VIP berilsin? (0 — bonus yo'q)", 0, 365),
 }
 
 
@@ -76,14 +78,15 @@ async def _page() -> tuple[str, InlineKeyboardMarkup]:
 
     plans_text = "\n".join(f"  • {p.days} kun — {format_price(p.price)}{f' yoki ⭐ {p.stars}' if p.stars else ''}" for p in plans) or "  <i>hali yo'q</i>"
     text = (
-        "💎 <b>Premium sozlamalari</b>\n\n"
+        "👑 <b>VIP sozlamalari</b>\n\n"
         f"Holati: <b>{'🟢 yoqilgan' if s.enabled else '🔴 o`chirilgan (foydalanuvchilarga ko`rinmaydi)'}</b>\n\n"
-        f"👥 Hozir premiumda: <b>{active}</b>\n🧾 Kutilayotgan buyurtma: <b>{pending}</b>\n💰 30 kunlik tushum: <b>{format_price(income)}</b> + ⭐ <b>{stars}</b>\n\n"
+        f"👥 Hozir VIP'da: <b>{active}</b>\n🧾 Kutilayotgan buyurtma: <b>{pending}</b>\n💰 30 kunlik tushum: <b>{format_price(income)}</b> + ⭐ <b>{stars}</b>\n\n"
         f"🎁 Bepul sinov: <b>{format_minutes(s.trial_minutes) if s.trial_minutes else 'yo`q'}</b>\n"
         f"🤝 Taklif bonusi: <b>{f'{s.referral_need} ta do`st = {s.referral_days} kun' if s.referral_days else 'yo`q'}</b>\n"
         f"📢 Guruhga kirishda obuna shart: <b>{_yes(s.group_requires_sub)}</b>\n"
         f"📞 Admin manzili: <b>{'@' + s.contact if s.contact else 'kiritilmagan'}</b>\n"
-        f"💎 Premium guruh: <b>{escape(s.premium_chat_title or 'ulanmagan')}</b>\n"
+        f"🗞 Reklama kanali: <b>{escape(s.ads_link or 'kiritilmagan')}</b>\n"
+        f"👑 VIP guruh: <b>{escape(s.premium_chat_title or 'ulanmagan')}</b>\n"
         f"🆓 Bepul guruh: <b>{escape(s.free_chat_title or 'ulanmagan')}</b>\n\n"
         f"📋 Tariflar:\n{plans_text}"
     ).replace("`", "'")
@@ -98,8 +101,9 @@ async def _page() -> tuple[str, InlineKeyboardMarkup]:
         [b("🤝 Do'stlar soni", "num_referral_need"), b("🤝 Bonus kunlari", "num_referral_days")],
         [b("➕ Tarif qo'shish", "planadd"), b("🗑 Tarif o'chirish", "plans")],
         [b("⭐ Stars narxi", "starplans"), b("↩️ Stars qaytarish", "refunds")],
-        [b("💎 Premium guruh", "chat_premium"), b("🆓 Bepul guruh", "chat_free")],
+        [b("👑 VIP guruh", "chat_premium"), b("🆓 Bepul guruh", "chat_free")],
         [b("📞 Admin manzili", "contact"), b("📢 Obuna sharti", "subtoggle")],
+        [b("🗞 Reklama kanali", "ads")],
         [b("💳 Karta to'lovi", "card")],
         [b("👤 Foydalanuvchiga kun berish", "give")],
         [b("🧾 Kutilayotgan buyurtmalar", "orders")],
@@ -117,7 +121,7 @@ async def premium_admin_handler(update: Update, context: ContextTypes.DEFAULT_TY
     await update.message.reply_text(text, reply_markup=markup, parse_mode="HTML")
 
 
-BACK = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Premium sozlamalari", callback_data="padm_home")]])
+BACK = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ VIP sozlamalari", callback_data="padm_home")]])
 CARD_BACK = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Karta to'lovi", callback_data="padm_card")]])
 
 
@@ -152,7 +156,7 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
         await show_home()
         return
 
-    if action.startswith(("paid_", "cancel_")):
+    if action.startswith(("paid_", "cancel_", "nopay_")):
         await _close_order(query, context, action)
         return
 
@@ -177,6 +181,9 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
         await ask("PREM_PLAN", "➕ Kun va narxni (so'mda) yuboring.\n\nMasalan: <code>30 15000</code>")
     elif action == "contact":
         await ask("PREM_CONTACT", "📞 Admin username'ini yuboring.\n\nMasalan: <code>@admin</code>\nO'chirish uchun: <code>-</code>")
+    elif action == "ads":
+        await ask("PREM_ADS", "🗞 Reklama kanali havolasini yuboring. U «Reklama berish» bo'limida tugma bo'lib chiqadi.\n\n"
+                              "Masalan: <code>@kanal</code> yoki <code>https://t.me/kanal</code>\nO'chirish uchun: <code>-</code>")
     elif action == "give":
         await ask("PREM_GIVE", "👤 Foydalanuvchi ID (yoki @username) va kun sonini yuboring.\n\nMasalan: <code>123456789 30</code>")
     elif action in ("chat_premium", "chat_free"):
@@ -262,7 +269,7 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
             await query.edit_message_text("Bu to'lov allaqachon qaytarilgan.", reply_markup=BACK)
             return
         await query.edit_message_text(f"✅ #{order.id}: ⭐ {order.stars} qaytarildi, {order.days} kun ayirildi.", reply_markup=BACK)
-        await context.bot.send_message(chat_id=order.user.telegram_id, text=f"↩️ #{order.id} to'lovingiz qaytarildi: ⭐ {order.stars}. Premium muddati mos ravishda kamaydi.")
+        await context.bot.send_message(chat_id=order.user.telegram_id, text=f"↩️ #{order.id} to'lovingiz qaytarildi: ⭐ {order.stars}. VIP muddati mos ravishda kamaydi.")
     elif action == "orders":
         orders = await PremiumOrder.filter(status=PremiumOrder.PENDING, provider="manual").order_by("-id").limit(10).select_related("user")
         rows = []
@@ -311,6 +318,24 @@ async def _close_order(query, context, action: str) -> None:
         return
 
     order = await PremiumOrder.get_or_none(id=int(order_id)).select_related("user")
+    if kind == "nopay":
+        # 60 daqiqadan o'tgan karta buyurtmasi CANCELLED bo'ladi — mijozning savoliga baribir javob berish kerak
+        if not await PremiumOrder.filter(
+            id=int(order_id), status__in=(PremiumOrder.PENDING, PremiumOrder.CANCELLED),
+        ).update(status=PremiumOrder.REJECTED):
+            await query.answer("Bu buyurtma allaqachon yopilgan.", show_alert=True)
+            return
+        await query.answer("Mijozga xabar yuborildi")
+        await query.edit_message_text(
+            f"❌ Buyurtma #{order.id}: pul tushmagan deb belgilandi.\n👤 {user_label(order.user)}\n\nPul keyin topilsa, pastdagi tugmani bosing.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Pul topildi, to'landi", callback_data=f"padm_paid_{order.id}")]] + list(BACK.inline_keyboard)))
+        await context.bot.send_message(
+            chat_id=order.user.telegram_id,
+            text=f"❌ Buyurtma #{order.id}: admin kartani tekshirdi, pul tushmagan.\n\nTo'lagan bo'lsangiz, chekni yuboring 👇",
+            reply_markup=InlineKeyboardMarkup(contact_rows(await PremiumSettings.get_settings())))
+        return
+
     changed = await PremiumOrder.filter(id=int(order_id), status=PremiumOrder.PENDING).update(status=PremiumOrder.CANCELLED)
     if not changed:
         await query.answer("Bu buyurtma allaqachon yopilgan.", show_alert=True)
@@ -322,17 +347,17 @@ async def _close_order(query, context, action: str) -> None:
 
 async def _notify_granted(bot, telegram_id: int, days: int, until, title: str) -> None:
     s = await PremiumSettings.get_settings()
-    markup = InlineKeyboardMarkup([[InlineKeyboardButton("🚪 Premium guruhga kirish", callback_data="prem_join")]]) if s.premium_chat_id else None
+    markup = InlineKeyboardMarkup([[InlineKeyboardButton("🚪 VIP guruhga kirish", callback_data="prem_join")]]) if s.premium_chat_id else None
     await bot.send_message(
         chat_id=telegram_id, parse_mode="HTML", reply_markup=markup,
-        text=f"{title}\n\n💎 Sizga <b>{days} kun</b> premium berildi.\n⏳ Amal qiladi: <b>{format_until(until)}</b> gacha",
+        text=f"{title}\n\n👑 Sizga <b>{days} kun</b> VIP berildi.\n⏳ Amal qiladi: <b>{format_until(until)}</b> gacha",
     )
 
 
 # ---------- guruh ulash ----------
 
 async def _ask_chat(query, context, kind: str) -> None:
-    label = "💎 Premium" if kind == "premium" else "🆓 Bepul"
+    label = "👑 VIP" if kind == "premium" else "🆓 Bepul"
     context.user_data['state'] = f"PREM_CHAT_{kind}"
     rights = ChatAdministratorRights(
         is_anonymous=False, can_manage_chat=True, can_delete_messages=False, can_manage_video_chats=False,
@@ -367,7 +392,7 @@ async def _connect_chat(update, context, kind: str, chat_id: int) -> None:
     s = await PremiumSettings.get_settings()
     other = s.free_chat_id if kind == "premium" else s.premium_chat_id
     if chat_id == other:
-        await reply("⚠️ Premium va bepul guruh bitta guruh bo'la olmaydi. Boshqasini tanlang.")
+        await reply("⚠️ VIP va bepul guruh bitta guruh bo'la olmaydi. Boshqasini tanlang.")
         return
     try:
         chat = await bot.get_chat(chat_id=chat_id)
@@ -384,7 +409,7 @@ async def _connect_chat(update, context, kind: str, chat_id: int) -> None:
         return
     try:
         if kind == "premium":
-            link = (await bot.create_chat_invite_link(chat_id=chat_id, creates_join_request=True, name="Premium bot")).invite_link
+            link = (await bot.create_chat_invite_link(chat_id=chat_id, creates_join_request=True, name="VIP bot")).invite_link
         elif chat.username:
             link = f"https://t.me/{chat.username}"
         else:
@@ -400,7 +425,7 @@ async def _connect_chat(update, context, kind: str, chat_id: int) -> None:
     context.user_data['state'] = None
     warning = ""
     if kind == "premium" and chat.username:
-        warning = "\n\n⚠️ Bu guruh ochiq (username bor): premiumsiz odamlar ham kira oladi. Uni yopiq qiling."
+        warning = "\n\n⚠️ Bu guruh ochiq (username bor): VIP'siz odamlar ham kira oladi. Uni yopiq qiling."
     await reply(f"✅ Ulandi: {title}{warning}", reply_markup=get_admin_keyboard(update.effective_user.id))
 
 
@@ -494,6 +519,17 @@ async def premium_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE
         s.contact = contact
         await s.save(update_fields=["contact"])
         await done(f"✅ Admin manzili: @{contact}" if contact else "✅ Admin manzili o'chirildi.")
+
+    elif state == "PREM_ADS":
+        try:
+            link = parse_parts_link(f"https://t.me/{text[1:]}" if re.fullmatch(r"@\w{4,32}", text) else text)
+        except ValueError as e:
+            await reply(f"⚠️ {e}")
+            return
+        s = await PremiumSettings.get_settings()
+        s.ads_link = link
+        await s.save(update_fields=["ads_link"])
+        await done(f"✅ Reklama kanali: {escape(link)}" if link else "✅ Reklama kanali olib tashlandi.")
 
     elif state == "PREM_GIVE":
         match = re.fullmatch(r"(\d{1,15}|@\w{4,32})\s+(\d{1,4})", text)

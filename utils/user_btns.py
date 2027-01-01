@@ -17,7 +17,8 @@ BTN_BY_YEAR = "📅 Yil bo'yicha"
 BTN_TOP = "🏆 Top kinolar"
 BTN_AI = "🤖 AI yordamchi"
 BTN_REFERRAL = "🤝 Do'stlarni taklif qilish"
-BTN_PREMIUM = "💎 Premium guruh"
+BTN_PREMIUM = "👑 VIP guruh"
+BTN_PREMIUM_OLD = "💎 Premium guruh"  # Telegram eski klaviaturani /start gacha saqlaydi
 BTN_FREE_GROUP = "🆓 Bepul guruh"
 BTN_CONTACT = "📞 Admin bilan bog'lanish"
 BTN_ADS = "🗞 Reklama berish"
@@ -40,6 +41,7 @@ cabinet_btns = [
     [KeyboardButton(BTN_MY_STATS), KeyboardButton(BTN_HISTORY)],
     [KeyboardButton(BTN_AI)],
     [KeyboardButton(BTN_REFERRAL)],
+    [KeyboardButton(BTN_CONTACT), KeyboardButton(BTN_ADS)],
     [KeyboardButton(BTN_BACK_MAIN)],
 ]
 
@@ -48,12 +50,8 @@ def movies_menu_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(movies_menu_btns, resize_keyboard=True, one_time_keyboard=False)
 
 
-def cabinet_keyboard(has_contact: bool = False) -> ReplyKeyboardMarkup:
-    """has_contact — admin manzili kiritilgan bo'lsa bog'lanish va reklama tugmalari ham chiqadi."""
-    rows = [row[:] for row in cabinet_btns]
-    if has_contact:
-        rows.insert(-1, [KeyboardButton(BTN_CONTACT), KeyboardButton(BTN_ADS)])
-    return ReplyKeyboardMarkup(rows, resize_keyboard=True, one_time_keyboard=False)
+def cabinet_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(cabinet_btns, resize_keyboard=True, one_time_keyboard=False)
 
 
 async def get_user_keyboard(user_id: int) -> ReplyKeyboardMarkup:

@@ -11,7 +11,7 @@ from telegram.ext import ContextTypes
 
 from database import Movie, User
 from utils import INLINE_THUMB_URL
-from utils.decorators import ensure_channel_access, user_registered_required
+from utils.decorators import ensure_movie_access, user_registered_required
 from utils.movie_card import part_prefix
 from utils.movie_open import open_movie
 from utils.search import search_movies
@@ -34,7 +34,7 @@ async def _answer_inline_query_safely(query, results, cache_time: int = 30) -> N
 
 
 def _to_result(movie: Movie) -> InlineQueryResultArticle:
-    title = f"{part_prefix(movie)}{movie.movie_name} ({movie.movie_year or '?'})"
+    title = f"{'👑 ' if movie.is_vip else ''}{part_prefix(movie)}{movie.movie_name} ({movie.movie_year or '?'})"
     desc_rating = f"{movie.average_rating}/5" if movie.rating_count > 0 else "N/A"
 
     # O'ziga xos nom bergan qismlar (utils/search.py) movie_code'ga ega emas
@@ -136,7 +136,7 @@ async def inline_movie_command_handler(update: Update, context: ContextTypes.DEF
         return
 
     # Obuna faqat kinoni ochish payti so'raladi; a'zo bo'lgach shu kino o'zi ochiladi.
-    if not await ensure_channel_access(update, context, resume=raw_arg, action="Kinoni ko'rish"):
+    if not await ensure_movie_access(update, context, movie, resume=raw_arg):
         return
 
     user = await User.get(telegram_id=update.effective_user.id)

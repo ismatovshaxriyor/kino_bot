@@ -32,7 +32,7 @@ async def cabinet_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYP
     user = await User.get(telegram_id=update.effective_user.id)
     await update.message.reply_text(
         f"👤 <b>Kabinet</b>\n\n{premium_status(user, settings.enabled)}Shaxsiy bo'limni tanlang 👇",
-        reply_markup=cabinet_keyboard(has_contact=bool(settings.contact)),
+        reply_markup=cabinet_keyboard(),
         parse_mode="HTML",
     )
 
@@ -40,8 +40,8 @@ async def cabinet_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYP
 def premium_status(user, enabled: bool) -> str:
     """Kabinetdagi premium qatori (premium yoqilmagan va muddat bo'lmasa bo'sh)."""
     if is_premium(user):
-        return f"💎 Premium: yana <b>{format_minutes(minutes_left(user))}</b> ({format_until(user.premium_until)} gacha)\n\n"
-    return "💎 Premium: <b>yo'q</b>\n\n" if enabled else ""
+        return f"👑 VIP: yana <b>{format_minutes(minutes_left(user))}</b> ({format_until(user.premium_until)} gacha)\n\n"
+    return "👑 VIP: <b>yo'q</b>\n\n" if enabled else ""
 
 
 async def back_to_main_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):

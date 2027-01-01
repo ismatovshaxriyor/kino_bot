@@ -98,6 +98,9 @@ async def ensure_schema():
     except Exception as e:
         logger.warning("⚠️ movie.parts_link ustunini tekshirishda xato: %s", e)
 
+    # Xato yashirilmaydi: Movie so'rovlari bu ustunsiz umuman ishlamaydi
+    await conn.execute_query('ALTER TABLE "movie" ADD COLUMN IF NOT EXISTS "is_vip" BOOLEAN NOT NULL DEFAULT FALSE;')
+
     try:
         # Taklif qilinganlarni sanash (Statistika, Taklif qilish) butun "user" jadvalini o'qimasligi uchun.
         # Qisman indeks: taklif bilan kelganlar oz, qolgan qatorlar indeksga kirmaydi.
@@ -163,6 +166,7 @@ async def _ensure_premium_schema(conn):
         'ADD COLUMN IF NOT EXISTS "humo_card" VARCHAR(16), ADD COLUMN IF NOT EXISTS "uzcard_card" VARCHAR(16), '
         'ADD COLUMN IF NOT EXISTS "card_owner" VARCHAR(128), '
         'ADD COLUMN IF NOT EXISTS "offset_min" INT NOT NULL DEFAULT 1, ADD COLUMN IF NOT EXISTS "offset_max" INT NOT NULL DEFAULT 20',
+        'ALTER TABLE "premium_settings" ADD COLUMN IF NOT EXISTS "ads_link" TEXT',
         'ALTER TABLE "premium_order" ADD COLUMN IF NOT EXISTS "pay_amount" BIGINT',
         'CREATE UNIQUE INDEX IF NOT EXISTS "uidx_premium_order_pay_amount" ON "premium_order" ("pay_amount") '
         'WHERE "status" = \'pending\' AND "pay_amount" IS NOT NULL',

@@ -54,7 +54,7 @@ def uzbek_name(name: str) -> str:
 
 def history_button_text(movie) -> str:
     """Kabinet → Tarix: faqat o'zbekcha nom (qism bo'lsa "N-qism · " bilan), yil va reytingsiz."""
-    return f"🎬 {part_prefix(movie)}{uzbek_name(movie.movie_name)}"
+    return f"{movie_icon(movie)} {part_prefix(movie)}{uzbek_name(movie.movie_name)}"
 
 
 def parse_parts_link(text: str) -> str | None:
@@ -89,10 +89,27 @@ def part_prefix(movie: Movie) -> str:
     return ""
 
 
+def movie_icon(movie) -> str:
+    """Ro'yxatlardagi belgi: VIP kino 👑, oddiysi 🎬."""
+    return "👑" if getattr(movie, "is_vip", False) else "🎬"
+
+
+async def is_vip_movie(movie) -> bool:
+    """VIP belgisi ota-kinoda turadi: qismning o'zi ham, otasi ham tekshiriladi."""
+    if movie.is_vip:
+        return True
+    return bool(movie.parent_movie_id) and await Movie.filter(movie_id=movie.parent_movie_id, is_vip=True).exists()
+
+
+async def is_protected(movie, user, user_id: int) -> bool:
+    """VIP kinoni boshqalarga uzatib/saqlab bo'lmaydi (protect_content). Adminlarga cheklov yo'q."""
+    return not is_privileged(user, user_id) and await is_vip_movie(movie)
+
+
 def movie_button_text(movie: Movie) -> str:
     """Kinolar ro'yxati (qidiruv, tarix, sahifalash) tugmasi matni — yagona format."""
     rating = f" ⭐ {movie.average_rating}" if movie.rating_count > 0 else ""
-    return f"🎬 {part_prefix(movie)}{movie.movie_name} ({movie.movie_year or '?'}){rating}"
+    return f"{movie_icon(movie)} {part_prefix(movie)}{movie.movie_name} ({movie.movie_year or '?'}){rating}"
 
 
 async def get_child_parts(movie: Movie) -> list[Movie]:
@@ -248,14 +265,15 @@ async def send_linked_series_card(bot, chat_id: int, movie: Movie, child_parts: 
     caption, reply_markup = await build_linked_series_card(
         movie, child_parts, user=user, user_id=user_id, bot_username=bot_username
     )
+    protect = await is_protected(movie, user, user_id)
     if movie.poster_file_id:
         await bot.send_photo(
             chat_id=chat_id, photo=movie.poster_file_id, caption=caption,
-            parse_mode="HTML", reply_markup=reply_markup,
+            parse_mode="HTML", reply_markup=reply_markup, protect_content=protect,
         )
     else:
         await bot.send_message(
-            chat_id=chat_id, text=caption, parse_mode="HTML", reply_markup=reply_markup,
+            chat_id=chat_id, text=caption, parse_mode="HTML", reply_markup=reply_markup, protect_content=protect,
         )
 
 

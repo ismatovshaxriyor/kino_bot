@@ -124,7 +124,7 @@ async def watch() -> None:
             # Egasi sessiyani uzgan: eski fayl bilan har daqiqa urinavermaymiz
             SESSION_FILE.rename(SESSION_FILE.with_suffix(".revoked"))
             await tell_admins("🔴 Karta akkaunti uzildi. Avtomatik to'lov to'xtadi, buyurtmalar qo'lda tasdiqlanadi. "
-                              "Qayta ulash: Premium sozlamalari → Karta to'lovi.")
+                              "Qayta ulash: VIP sozlamalari → Karta to'lovi.")
             return
         if LOGOUT_FILE.exists():
             await _logout(client, tell_admins)

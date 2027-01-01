@@ -147,9 +147,9 @@ async def process_notice(bot, source: str, message_id: int, text: str, received_
     window = dict(provider="card", created_at__lte=received_at + timedelta(minutes=1),
                   created_at__gte=received_at - timedelta(minutes=HOLD_MINUTES))
     exact = await PremiumOrder.filter(
-        pay_amount=amount, status__in=[PremiumOrder.PENDING, PremiumOrder.CANCELLED], **window)
+        pay_amount=amount, status__in=PremiumOrder.UNPAID, **window)
     near = [] if len(exact) == 1 else await PremiumOrder.filter(
-        provider="card", status__in=[PremiumOrder.PENDING, PremiumOrder.CANCELLED],
+        provider="card", status__in=PremiumOrder.UNPAID,
         price__lte=amount, pay_amount__gte=amount - 1000,
         created_at__gte=received_at - timedelta(hours=24), created_at__lte=received_at + timedelta(minutes=1),
     ).order_by("-id").limit(5).select_related("user")
@@ -191,11 +191,11 @@ async def confirm_payment(bot, payment: CardPayment, order_id: int) -> bool:
 async def _announce(bot, payment: CardPayment, order: PremiumOrder, until: datetime) -> None:
     """Xabarlar yuborilgandan KEYIN belgilanadi: orada o'chib qolsa, qayta yonganda xabar yana yuboriladi."""
     settings = await PremiumSettings.get_settings()
-    markup = InlineKeyboardMarkup([[InlineKeyboardButton("🚪 Premium guruhga kirish", callback_data="prem_join")]]) \
+    markup = InlineKeyboardMarkup([[InlineKeyboardButton("🚪 VIP guruhga kirish", callback_data="prem_join")]]) \
         if settings.premium_chat_id else None
     await bot.send_message(
         chat_id=order.user.telegram_id, parse_mode="HTML", reply_markup=markup,
-        text=f"✅ <b>To'lov qabul qilindi!</b>\n\n💎 {order.days} kun premium yoqildi.\n⏳ {format_until(until)} gacha",
+        text=f"✅ <b>To'lov qabul qilindi!</b>\n\n👑 {order.days} kun VIP yoqildi.\n⏳ {format_until(until)} gacha",
     )
     await _tell_admins(bot, f"💳 <b>Yangi to'lov: {format_price(payment.amount)}</b>\n\n👤 {user_label(order.user)}\n📅 {order.days} kun · buyurtma #{order.id}")
     await CardPayment.filter(id=payment.id).update(order_id=order.id)

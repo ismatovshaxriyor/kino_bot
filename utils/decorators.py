@@ -88,7 +88,7 @@ async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TY
     if allow_premium:
         from database import PremiumSettings
         if (await PremiumSettings.get_settings()).enabled:
-            rows.append([InlineKeyboardButton("💎 Obunasiz ko'rish — Premium", callback_data="prem_open")])
+            rows.append([InlineKeyboardButton("👑 VIP — obunasiz ko'rish", callback_data="prem_open")])
     keyboard = InlineKeyboardMarkup(rows)
     bot_hint = ("\n🤖 <i>Bot bo'lsa, unga o'tib /start bosing.</i>\n"
                 if any(is_bot_entry(ch) for ch in channels) else "")
@@ -113,6 +113,48 @@ async def ensure_channel_access(update: Update, context: ContextTypes.DEFAULT_TY
         reply_markup=keyboard,
         parse_mode="HTML",
     )
+    return False
+
+
+async def send_vip_prompt(bot, chat_id: int, user, movie) -> None:
+    """VIP kino yopiq bo'lsa chiqadigan xabar."""
+    from html import escape
+    from database import PremiumSettings
+    from services.premium import is_premium
+
+    enabled = (await PremiumSettings.get_settings()).enabled
+    reason = ("Bepul sinovda VIP kinolar ochilmaydi. Ko'rish uchun tarif oling 👇" if is_premium(user) and enabled
+              else "Bu kinoni faqat VIP foydalanuvchilar ko'ra oladi 👇" if enabled
+              else "Bu kino hozircha yopiq.")
+    await bot.send_message(
+        chat_id=chat_id, parse_mode="HTML", text=f"👑 <b>{escape(movie.movie_name)}</b> — VIP kino\n\n{reason}",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("👑 VIP olish", callback_data="prem_open")]]) if enabled else None,
+    )
+
+
+async def can_open_movie(user, movie, user_id: int) -> bool:
+    """VIP cheklovi (kanal obunasi emas): oddiy kino hammaga, VIP kino admin va to'liq VIP egasiga ochiq."""
+    from services.premium import has_vip_access
+    from utils.movie_card import is_privileged, is_vip_movie
+
+    return not await is_vip_movie(movie) or is_privileged(user, user_id) or await has_vip_access(user)
+
+
+async def ensure_movie_access(update: Update, context: ContextTypes.DEFAULT_TYPE, movie, *, resume: str) -> bool:
+    """Kinoni ochishdan oldingi yagona tekshiruv: avval VIP, keyin majburiy kanallar."""
+    from database import User
+
+    user = await User.get_or_none(telegram_id=update.effective_user.id)
+    if await can_open_movie(user, movie, update.effective_user.id):
+        return await ensure_channel_access(update, context, resume=resume, action="Kinoni ko'rish")
+
+    context.user_data.pop('pending_movie', None)
+    if update.callback_query:
+        try:
+            await update.callback_query.answer()
+        except TelegramError:
+            pass
+    await send_vip_prompt(context.bot, update.effective_chat.id, user, movie)
     return False
 
 

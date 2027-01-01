@@ -16,6 +16,7 @@ class PremiumSettings(models.Model):
     offset_min = fields.IntField(default=1)               # noyob summa: narxga shu oraliqdan so'm qo'shiladi
     offset_max = fields.IntField(default=20)
     contact = fields.CharField(max_length=64, null=True)  # admin username'i (@siz)
+    ads_link = fields.TextField(null=True)                # "🗞 Reklama berish" bo'limidagi reklama kanali
 
     premium_chat_id = fields.BigIntField(null=True)
     premium_chat_title = fields.CharField(max_length=255, null=True)
@@ -47,6 +48,8 @@ class PremiumPlan(models.Model):
 class PremiumOrder(models.Model):
     """Xarid. Kun va narx buyurtma paytidagi holatda saqlanadi — tarif keyin o'zgarsa ham buyurtma o'zgarmaydi."""
     PENDING, PAID, CANCELLED, REFUNDED = "pending", "paid", "cancelled", "refunded"
+    REJECTED = "rejected"  # admin "Pul tushmagan" degan; pul keyin topilsa baribir to'langan bo'la oladi
+    UNPAID = (PENDING, CANCELLED, REJECTED)
 
     id = fields.IntField(pk=True)
     user = fields.ForeignKeyField('models.User', related_name='premium_orders')

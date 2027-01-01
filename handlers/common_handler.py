@@ -8,8 +8,8 @@ from services import ai_assistant, run_in_ai_pool, AIBusyError
 from database import User, Movie, UserMovieHistory
 from utils import error_notificator
 from utils.settings import MOVIES_PER_PAGE
-from utils.decorators import ensure_channel_access, user_registered_required
-from utils.movie_card import movie_button_text, build_movie_card, build_parts_list_card, get_child_parts, is_privileged, send_linked_series_card
+from utils.decorators import ensure_channel_access, ensure_movie_access, user_registered_required
+from utils.movie_card import movie_button_text, build_movie_card, build_parts_list_card, get_child_parts, is_privileged, is_protected, send_linked_series_card
 from utils.search import search_movies
 
 DAILY_LIMIT = 3
@@ -145,7 +145,7 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        if not await ensure_channel_access(update, context, resume=str(movie_code), action="Kinoni ko'rish"):
+        if not await ensure_movie_access(update, context, movie, resume=str(movie_code)):
             return
 
         user = await User.get(telegram_id=update.effective_user.id)
@@ -190,7 +190,8 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     video=movie.file_id,
                     caption=caption,
                     parse_mode="HTML",
-                    reply_markup=reply_markup
+                    reply_markup=reply_markup,
+                    protect_content=await is_protected(movie, user, update.effective_user.id),
                 )
             except BadRequest as e:
                 await error_notificator.notify(context, e, update)

@@ -57,7 +57,7 @@ async def _load(since: datetime, premium_chat_id: int | None) -> dict:
     ))[0])
     stats.update((await conn.execute_query_dict(
         """
-        SELECT count(*) FILTER (WHERE status IN ('pending', 'cancelled')) AS unpaid,
+        SELECT count(*) FILTER (WHERE status IN ('pending', 'cancelled', 'rejected')) AS unpaid,
                count(*) FILTER (WHERE status = 'refunded')                AS refunded
         FROM premium_order WHERE created_at >= %s
         """, [since],
@@ -100,17 +100,17 @@ def _group_line(icon: str, label: str, chat_id, title, members: int | None) -> s
 
 def format_stats(stats: dict, settings: PremiumSettings, period: str, premium_members: int | None, free_members: int | None) -> str:
     lines = [
-        "📊 <b>Premium statistikasi</b>", "",
+        "📊 <b>VIP statistikasi</b>", "",
         "<b>Guruhlar</b>",
-        _group_line("💎", "Premium guruh", settings.premium_chat_id, settings.premium_chat_title, premium_members),
+        _group_line("👑", "VIP guruh", settings.premium_chat_id, settings.premium_chat_title, premium_members),
     ]
     if settings.premium_chat_id:
         lines.append(f"   bot kiritgan va muddati borlar: <b>{stats['in_group']}</b>")
-        lines.append(f"   premiumi bor, guruhga kirmagan: <b>{stats['active'] - stats['in_group']}</b>")
+        lines.append(f"   VIP'i bor, guruhga kirmagan: <b>{stats['active'] - stats['in_group']}</b>")
     lines += [
         _group_line("🆓", "Bepul guruh", settings.free_chat_id, settings.free_chat_title, free_members), "",
         "<b>Hozir</b>",
-        f"👥 Premium faol: <b>{stats['active']}</b> (pul to'lagan: <b>{stats['active_paid']}</b>)",
+        f"👥 VIP faol: <b>{stats['active']}</b> (pul to'lagan: <b>{stats['active_paid']}</b>)",
         f"⏳ {SOON_DAYS} kun ichida tugaydi: <b>{stats['ending']}</b>", "",
         f"<b>Sotuv: {PERIODS[period][0].lower() if period != 'all' else 'boshidan beri'}</b>",
         f"💰 Tushum: <b>{format_price(stats['income'])}</b> + ⭐ <b>{stats['stars']}</b>",
