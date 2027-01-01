@@ -88,6 +88,7 @@ Consequences when working in handlers/callbacks:
 - Owner-only statistics (groups, sales, trial conversion; periods start at Tashkent midnight): `services/premium_stats.py`, button `padm_stats`.
 - Users see the feature as **VIP** (👑); code, tables and callbacks keep the name `premium`.
 - VIP movies: `Movie.is_vip` lives on the root movie, parts inherit it (`is_vip_movie()`). Every entry point that opens a movie calls `ensure_movie_access()` (VIP check, then the channel gate), and `open_movie()` re-checks. `has_vip_access()` excludes free-trial users; VIP videos are sent with `protect_content` except to admins.
+- Revoking a user's VIP (`revoke_premium()`, owner-only) needs the typed text `BEKOR <id>` within 5 minutes and aborts if `premium_until` changed meanwhile; it is logged as a negative `revoke` grant and never refunds money.
 - Order status `rejected` = admin pressed "❌ Pul tushmagan"; it can still become `paid` (by an admin or a late bank notice), so match unpaid orders with `PremiumOrder.UNPAID`.
 - Premium users skip the channel gate for movies/AI; entering the premium group calls the gate with `allow_premium=False` (toggle: `group_requires_sub`).
 - Premium group: the invite link creates join requests, which `handle_premium_join_request()` approves only for active premium users (a leaked link is useless). `User.premium_chat_id` marks members the bot let in; `expire_members()` (job, every 60 s) removes them after expiry with ban + unban. People added by hand are never removed.

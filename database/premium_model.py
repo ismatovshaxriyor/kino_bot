@@ -83,7 +83,7 @@ class CardPayment(models.Model):
 
 
 class PremiumGrant(models.Model):
-    """Berilgan har bir muddat tarixi: trial / referral / admin / order."""
+    """Berilgan har bir muddat tarixi: trial / referral / admin / order (manfiy: refund / revoke)."""
     id = fields.IntField(pk=True)
     user = fields.ForeignKeyField('models.User', related_name='premium_grants')
     source = fields.CharField(max_length=16)

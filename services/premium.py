@@ -88,6 +88,31 @@ async def grant_premium(user_id: int, minutes: int, source: str, *, conn=None) -
     return until
 
 
+async def revoke_premium(user_id: int, expected_until: datetime) -> int | None:
+    """Muddatni darhol tugatadi, olib tashlangan daqiqalarni qaytaradi.
+
+    expected_until — admin tasdiqlash oynasida ko'rgan muddat. U shu orada o'zgargan bo'lsa (masalan, yangi xarid) None.
+    """
+    async with in_transaction() as conn:
+        user = await User.select_for_update().using_db(conn).get(id=user_id)
+        if not is_premium(user) or user.premium_until != expected_until:
+            return None
+        minutes = minutes_left(user)
+        await User.filter(id=user_id).using_db(conn).update(premium_until=timezone.now())
+        await PremiumGrant.create(user_id=user_id, source="revoke", minutes=-minutes, using_db=conn)
+        return minutes
+
+
+async def leave_premium_chat(bot, user) -> bool:
+    """Bot kiritgan odamni VIP guruhdan chiqaradi. Hozir chiqmasa False — expire_members() keyin qayta urinadi."""
+    if not user.premium_chat_id:
+        return True
+    if not await _remove_from_chat(bot, user.premium_chat_id, user.telegram_id):
+        return False
+    await User.filter(id=user.id, premium_until__lte=timezone.now()).update(premium_chat_id=None)
+    return True
+
+
 async def start_trial(user_id: int, minutes: int) -> datetime | None:
     """Sinovni bir marta beradi; avval ishlatilgan yoki muddat hozir faol bo'lsa None."""
     async with in_transaction() as conn:

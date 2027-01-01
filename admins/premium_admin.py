@@ -4,6 +4,7 @@ Matn kutiladigan qadamlar user_data['state'] = "PREM_..." bilan ishlaydi (genera
 """
 import logging
 import re
+import time
 from datetime import timedelta
 from html import escape
 
@@ -21,7 +22,8 @@ from handlers.support_handler import contact_rows
 from services import card_login
 from services.card_pay import cards_of, confirm_payment, parse_card, pretty_card, watcher_alive
 from services.premium import (
-    complete_order, format_minutes, format_price, format_until, grant_premium, refund_stars_order, user_label,
+    complete_order, format_minutes, format_price, format_until, grant_premium, is_premium, leave_premium_chat,
+    minutes_left, refund_stars_order, revoke_premium, user_label,
 )
 from services.premium_stats import DEFAULT_PERIOD, PERIODS, premium_stats_text
 from utils.admin_btns import get_admin_keyboard
@@ -33,6 +35,7 @@ logger = logging.getLogger(__name__)
 MAX_DAYS = 3650
 MAX_PRICE = 1_000_000_000
 MAX_STARS = 10_000
+REVOKE_SECONDS = 300  # VIP'ni bekor qilish tasdig'i shuncha vaqt amal qiladi
 REQUEST_IDS = {"premium": 71, "free": 72}
 
 # maydon: (savol, eng kichik, eng katta)
@@ -106,6 +109,7 @@ async def _page() -> tuple[str, InlineKeyboardMarkup]:
         [b("🗞 Reklama kanali", "ads")],
         [b("💳 Karta to'lovi", "card")],
         [b("👤 Foydalanuvchiga kun berish", "give")],
+        [b("🚫 Foydalanuvchi VIP'ini bekor qilish", "revoke")],
         [b("🧾 Kutilayotgan buyurtmalar", "orders")],
     ]
     return text, InlineKeyboardMarkup(rows)
@@ -186,6 +190,8 @@ async def premium_admin_callback(update: Update, context: ContextTypes.DEFAULT_T
                               "Masalan: <code>@kanal</code> yoki <code>https://t.me/kanal</code>\nO'chirish uchun: <code>-</code>")
     elif action == "give":
         await ask("PREM_GIVE", "👤 Foydalanuvchi ID (yoki @username) va kun sonini yuboring.\n\nMasalan: <code>123456789 30</code>")
+    elif action == "revoke":
+        await ask("PREM_REVOKE", "🚫 Kimning VIP'i bekor qilinsin? ID yoki @username yuboring.\n\nHali hech narsa o'chmaydi: avval ma'lumotini ko'rsataman.")
     elif action in ("chat_premium", "chat_free"):
         await _ask_chat(query, context, action.removeprefix("chat_"))
     elif action == "plans" or action.startswith("plandel_"):
@@ -431,6 +437,13 @@ async def _connect_chat(update, context, kind: str, chat_id: int) -> None:
 
 # ---------- matn kutish ----------
 
+async def _find_user(who: str) -> User | None:
+    """ID yoki @username. Username egasi almashgan bo'lishi mumkin: bir nechta mos kelsa, eng oxirgi yangilangani."""
+    if re.fullmatch(r"@\w{4,32}", who):
+        return await User.filter(username__iexact=who[1:]).order_by("-updated_at").first()
+    return await User.get_or_none(telegram_id=int(who)) if re.fullmatch(r"[0-9]{1,15}", who) else None
+
+
 async def premium_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     state = context.user_data.get('state') or ""
     if not _is_owner(update) or not update.message.text:
@@ -537,13 +550,56 @@ async def premium_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE
             await reply("⚠️ Shunday yuboring: 123456789 30")
             return
         who, days = match.group(1), int(match.group(2))
-        user = await (User.filter(username__iexact=who[1:]).first() if who.startswith("@") else User.get_or_none(telegram_id=int(who)))
+        user = await _find_user(who)
         if user is None:
             await reply("❌ Bunday foydalanuvchi topilmadi. U avval botda /start bosgan bo'lishi kerak.")
             return
         until = await grant_premium(user.id, days * 1440, "admin")
         await _notify_granted(context.bot, user.telegram_id, days, until, "🎁 <b>Admin sovg'asi!</b>")
         await done(f"✅ {user_label(user)}\n{days} kun berildi, {format_until(until)} gacha.")
+
+    elif state == "PREM_REVOKE":
+        user = await _find_user(text)
+        if user is None:
+            await reply("❌ Bunday foydalanuvchi topilmadi. ID yoki @username yuboring.")
+            return
+        if not is_premium(user):
+            await done(f"ℹ️ {user_label(user)}\nFaol VIP'i yo'q, bekor qiladigan narsa ham yo'q.")
+            return
+        paid = await PremiumOrder.filter(user_id=user.id, status=PremiumOrder.PAID).order_by("-id").first()
+        context.user_data['state'] = "PREM_REVOKE_OK"
+        context.user_data['revoke'] = (user.telegram_id, user.premium_until, time.time())
+        await reply(
+            f"⚠️ <b>VIP'ni bekor qilish</b>\n\n👤 {user_label(user)}\n⏳ Qolgan: <b>{format_minutes(minutes_left(user))}</b> ({format_until(user.premium_until)} gacha)\n"
+            + (f"💰 Oxirgi xaridi: #{paid.id}, {paid.days} kun, {f'⭐ {paid.stars}' if paid.stars else format_price(paid.price)}\n" if paid else "💰 Pul to'lamagan\n")
+            + "\nVIP darhol tugaydi, odam VIP guruhdan chiqariladi va unga xabar boradi. <b>Pul avtomatik qaytarilmaydi.</b>\n\n"
+            f"Tasdiqlash uchun aynan shuni yozing:\n<code>BEKOR {user.telegram_id}</code>\n\nBoshqa har qanday xabar amalni to'xtatadi.",
+            parse_mode="HTML", reply_markup=BACK)
+
+    elif state == "PREM_REVOKE_OK":
+        telegram_id, until, asked_at = context.user_data.pop('revoke', (None, None, 0))
+        if telegram_id is None or text != f"BEKOR {telegram_id}":
+            await done("✅ To'xtatildi: tasdiq matni mos kelmadi. VIP o'zgarmadi.")
+            return
+        if time.time() - asked_at > REVOKE_SECONDS:
+            await done("⌛ Tasdiqlash vaqti o'tdi. VIP o'zgarmadi, qaytadan boshlang.")
+            return
+        user = await User.get(telegram_id=telegram_id)
+        minutes = await revoke_premium(user.id, until)
+        if minutes is None:
+            await done("⚠️ Shu orada muddat o'zgargan yoki tugagan. Hech narsa qilinmadi, qaytadan tekshiring.")
+            return
+        logger.info("VIP bekor qilindi: user=%s admin=%s daqiqa=%s", telegram_id, update.effective_user.id, minutes)
+        left = await leave_premium_chat(context.bot, user)
+        await done(f"🚫 <b>VIP bekor qilindi</b>\n\n👤 {user_label(user)}\nOlib tashlandi: <b>{format_minutes(minutes)}</b>"
+                   + ("" if left else "\n⚠️ Guruhdan hali chiqmadi, bot o'zi qayta urinadi.")
+                   + "\n\nAdashgan bo'lsangiz: «Foydalanuvchiga kun berish» orqali qaytaring.")
+        await context.bot.send_message(
+            chat_id=telegram_id, text="🚫 VIP'ingiz admin tomonidan bekor qilindi. Savolingiz bo'lsa, yozing 👇",
+            reply_markup=InlineKeyboardMarkup(contact_rows(await PremiumSettings.get_settings())))
+        for other in {ADMIN_ID, MANAGER_ID} - {update.effective_user.id}:
+            await context.bot.send_message(chat_id=other, parse_mode="HTML",
+                                           text=f"ℹ️ VIP bekor qilindi: {user_label(user)}\nOlib tashlandi: {format_minutes(minutes)}")
 
     elif state.startswith("PREM_CHAT_"):
         kind = state.removeprefix("PREM_CHAT_")
