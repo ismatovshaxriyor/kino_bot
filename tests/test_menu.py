@@ -44,6 +44,7 @@ def texts(rows):
 USER_EXPECTED = {
     ub.BTN_MOVIES: "movies_menu_handler",
     ub.BTN_SERIAL: "serial_handler",
+    ub.BTN_SERIAL_OLD: "serial_handler",
     ub.BTN_CABINET: "cabinet_menu_handler",
     ub.BTN_BACK_MAIN: "back_to_main_handler",
     ub.BTN_MY_STATS: "my_stats_handler",
@@ -83,11 +84,33 @@ def test_user_buttons_do_not_hit_admin_handlers_and_admin_buttons_keep_theirs():
     assert route_of("👑 VIP sozlamalari") == route_of("💎 Premium sozlamalari") == "premium_admin_handler"
 
 
-def test_main_menu_has_exactly_three_buttons_and_submenus_have_back():
-    assert texts(ub.user_btns) == [ub.BTN_MOVIES, ub.BTN_SERIAL, ub.BTN_CABINET]
+@pytest.mark.parametrize("enabled, free_chat, middle", [
+    (True, -100, [[(ub.BTN_PREMIUM, "success")], [(ub.BTN_FREE_GROUP, None), (ub.BTN_AI, None)]]),
+    (True, None, [[(ub.BTN_PREMIUM, "success")], [(ub.BTN_AI, None)]]),
+    (False, None, [[(ub.BTN_AI, None)]]),
+])
+def test_main_menu_layout_and_colors(monkeypatch, enabled, free_chat, middle):
+    import asyncio
+    from database import PremiumSettings, User
+
+    async def get_settings():
+        return SimpleNamespace(enabled=enabled, free_chat_id=free_chat)
+
+    async def no_user(**kw):
+        return None
+
+    monkeypatch.setattr(PremiumSettings, "get_settings", get_settings)
+    monkeypatch.setattr(User, "get_or_none", no_user)
+    for _ in range(2):  # umumiy ro'yxat o'zgarib, qatorlar ko'payib ketmasin
+        sent = asyncio.run(ub.get_user_keyboard(500)).to_dict()["keyboard"]
+    assert [[(b["text"], b.get("style")) for b in row] for row in sent] == [
+        [(ub.BTN_MOVIES, "primary"), (ub.BTN_SERIAL, "primary")], *middle, [(ub.BTN_CABINET, None)]]
+
+
+def test_submenus_have_back():
     assert ub.BTN_BACK_MAIN in texts(ub.movies_menu_btns) and ub.BTN_BACK_MAIN in texts(ub.cabinet_btns)
     assert set(texts(ub.movies_menu_btns)) == {ub.BTN_BY_YEAR, ub.BTN_BY_GENRE, ub.BTN_TOP, ub.BTN_BY_NAME, ub.BTN_BACK_MAIN}
-    assert set(texts(ub.cabinet_btns)) == {ub.BTN_MY_STATS, ub.BTN_HISTORY, ub.BTN_AI, ub.BTN_REFERRAL,
+    assert set(texts(ub.cabinet_btns)) == {ub.BTN_MY_STATS, ub.BTN_HISTORY, ub.BTN_REFERRAL,
                                              ub.BTN_CONTACT, ub.BTN_ADS, ub.BTN_BACK_MAIN}
 
 

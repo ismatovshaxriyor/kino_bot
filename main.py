@@ -14,7 +14,7 @@ from admins import *
 from database import post_init
 from utils import ADMIN_ID, BOT_TOKEN, apply_redis_patch
 from utils import (
-    BTN_MOVIES, BTN_SERIAL, BTN_CABINET, BTN_BACK_MAIN, BTN_MY_STATS, BTN_HISTORY,
+    BTN_MOVIES, BTN_SERIAL, BTN_SERIAL_OLD, BTN_CABINET, BTN_BACK_MAIN, BTN_MY_STATS, BTN_HISTORY,
     BTN_BY_NAME, BTN_BY_GENRE, BTN_BY_YEAR, BTN_TOP, BTN_AI, BTN_REFERRAL,
     BTN_PREMIUM, BTN_PREMIUM_OLD, BTN_FREE_GROUP, BTN_CONTACT, BTN_ADS,
 )
@@ -127,9 +127,10 @@ def main():
     bot.add_handler(MessageHandler(filters.Regex(r"🔙 Ortga") & private_filter, admin_back_handler))
 
     # User handlers - Only Private
-    # Asosiy menyu (🍿 Kinolar / 📺 Serial / 👤 Kabinet) va ichki menyular — tugma matnlari utils/user_btns.py da
+    # Asosiy menyu (🍿 Kinolar / 📺 Seriallar / 👤 Kabinet ...) va ichki menyular — tugma matnlari utils/user_btns.py da
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_MOVIES)) & private_filter, movies_menu_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_SERIAL)) & private_filter, serial_handler))
+    bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_SERIAL_OLD)) & private_filter, serial_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_CABINET)) & private_filter, cabinet_menu_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_BACK_MAIN)) & private_filter, back_to_main_handler))
     bot.add_handler(MessageHandler(filters.Regex(re.escape(BTN_MY_STATS)) & private_filter, my_stats_handler))

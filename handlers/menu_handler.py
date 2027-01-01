@@ -1,6 +1,6 @@
-"""Foydalanuvchi menyusi: 🍿 Kinolar / 📺 Serial / 👤 Kabinet bo'limlari.
+"""Foydalanuvchi menyusi: 🍿 Kinolar / 📺 Seriallar / 👤 Kabinet bo'limlari.
 
-Asosiy menyuda faqat shu 3 ta tugma bor (utils/user_btns.py), qolgan funksiyalar ichki menyularda.
+Asosiy menyu tarkibi: utils/user_btns.py::get_user_keyboard(). Qolgan funksiyalar ichki menyularda.
 """
 from datetime import date
 

@@ -6,7 +6,8 @@ from .settings import ADMIN_ID, MANAGER_ID
 # DIQQAT: bu matnlar main.py dagi admin tugmalari (🎬 Kinolar, 📊 Statistika, 🔙 Ortga ...) regex'lari bilan
 # to'qnashmasligi kerak — aks holda foydalanuvchi bosganda admin handleri ishga tushadi (tests/test_menu.py tekshiradi).
 BTN_MOVIES = "🍿 Kinolar"
-BTN_SERIAL = "📺 Serial"
+BTN_SERIAL = "📺 Seriallar"
+BTN_SERIAL_OLD = "📺 Serial"  # eski klaviaturalarda qolgan
 BTN_CABINET = "👤 Kabinet"
 BTN_MY_STATS = "📈 Mening statistikam"
 BTN_HISTORY = "📜 Tarix"
@@ -23,9 +24,18 @@ BTN_FREE_GROUP = "🆓 Bepul guruh"
 BTN_CONTACT = "📞 Admin bilan bog'lanish"
 BTN_ADS = "🗞 Reklama berish"
 
-# Asosiy menyu
+
+def colored(text: str, style: str) -> KeyboardButton:
+    """Rangli tugma: "primary" — ko'k, "success" — yashil, "danger" — qizil (Bot API `style`).
+
+    PTB 22.6 da alohida parametr yo'q, shuning uchun api_kwargs. Eski Telegram ilovalari tugmani oddiy rangda ko'rsatadi.
+    """
+    return KeyboardButton(text, api_kwargs={"style": style})
+
+
+# Asosiy menyu (o'rtadagi guruh/AI qatorlari get_user_keyboard() da qo'shiladi)
 user_btns = [
-    [KeyboardButton(BTN_MOVIES), KeyboardButton(BTN_SERIAL)],
+    [colored(BTN_MOVIES, "primary"), colored(BTN_SERIAL, "primary")],
     [KeyboardButton(BTN_CABINET)],
 ]
 
@@ -39,7 +49,6 @@ movies_menu_btns = [
 # 👤 Kabinet ichki menyusi
 cabinet_btns = [
     [KeyboardButton(BTN_MY_STATS), KeyboardButton(BTN_HISTORY)],
-    [KeyboardButton(BTN_AI)],
     [KeyboardButton(BTN_REFERRAL)],
     [KeyboardButton(BTN_CONTACT), KeyboardButton(BTN_ADS)],
     [KeyboardButton(BTN_BACK_MAIN)],
@@ -71,11 +80,9 @@ async def get_user_keyboard(user_id: int) -> ReplyKeyboardMarkup:
     keyboard_rows = [row[:] for row in user_btns]
     # Premium/bepul guruh tugmalari faqat admin ularni yoqgan/ulagan bo'lsa ko'rinadi
     settings = await PremiumSettings.get_settings()
-    group_row = [KeyboardButton(BTN_PREMIUM)] if settings.enabled else []
-    if settings.free_chat_id:
-        group_row.append(KeyboardButton(BTN_FREE_GROUP))
-    if group_row:
-        keyboard_rows.insert(1, group_row)
+    middle = [[colored(BTN_PREMIUM, "success")]] if settings.enabled else []
+    middle.append(([KeyboardButton(BTN_FREE_GROUP)] if settings.free_chat_id else []) + [KeyboardButton(BTN_AI)])
+    keyboard_rows[1:1] = middle
     if is_admin:
         keyboard_rows.append([KeyboardButton("🔐 Admin panel")])
 
