@@ -99,6 +99,11 @@ Consequences when working in handlers/callbacks:
 - "✍️ Shu yerda yozish" sets `user_data['state'] = "SUPPORT_contact|SUPPORT_ads"`; `support_input` (group -1, so it also gets photos/files) copies the message to `ADMIN_ID`/`MANAGER_ID` and the "↩️ Javob berish" button (`sup_reply_<id>`) sends the answer back. Menu buttons and commands cancel the state instead of being forwarded. Use `contact_rows(settings)` wherever a "contact the admin" button is needed.
 - `utils/profile.py::refresh_profile()` keeps `User.username` current; call it before showing a user to an admin.
 
+### Flood guard (`utils/flood_guard.py`)
+
+- `flood_guard` (`TypeHandler`, group -3, before everything) ignores the excess of one action repeated too fast within 10 s: 5 per command/menu button, 15 per other action (opening movies, text, inline-button prefix), 40 inline queries. **No bans or pauses** (owner's decision): each action is counted separately, so spamming `/start` never blocks searching. Ignored presses get a random joke from `JOKES` (button toasts always, chat messages at most every 5 s). Payments, join requests, membership updates and group chatter are never touched; admins are exempt except for commands/menu buttons; messages use Telegram's timestamp so a backlog after downtime isn't treated as spam.
+- Plain `/start` is additionally limited to one reply per 3 s (`START_COOLDOWN` in `handlers/start_handler.py`).
+
 ### Access control & gating decorators (`utils/decorators.py`)
 
 - `@admin_required` — allows users whose DB `user_type == 'admin'` OR whose id is `ADMIN_ID`/`MANAGER_ID`; raises `PermissionDenied` otherwise.

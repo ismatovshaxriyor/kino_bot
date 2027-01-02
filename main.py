@@ -25,6 +25,7 @@ from services.shutdown_mode import (
     CONFIRM_PATTERN, maintenance_guard, shutdown_command_handler, shutdown_confirm_handler,
 )
 from utils.cache import register_channel_cache_signals
+from utils.flood_guard import flood_guard
 from utils.tg_request import make_request
 from utils.shutdown_guard import hold_if_shutdown
 
@@ -78,6 +79,8 @@ def main():
     bot.add_handler(CommandHandler(["server", "status", "aws"], server_status_handler, filters=filters.ChatType.PRIVATE))
     bot.add_handler(CommandHandler("panel", panel_handler, filters=filters.ChatType.PRIVATE))
 
+    # Spam himoyasi: hamma narsadan oldin, bitta amalning haddan tashqari tez takrori shu yerda to'xtaydi
+    bot.add_handler(TypeHandler(Update, flood_guard), group=-3)
     # Yakuniy to'xtatish: guard va tasdiq boshqa handlerlardan oldin (manfiy group) ishlaydi
     bot.add_handler(TypeHandler(Update, maintenance_guard), group=-2)
     bot.add_handler(MessageHandler(
