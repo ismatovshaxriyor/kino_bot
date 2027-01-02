@@ -287,3 +287,24 @@ def test_history_button_is_just_the_name():
 ])
 def test_uzbek_name(name, expected):
     assert movie_card.uzbek_name(name) == expected
+
+
+@pytest.mark.parametrize("pinned, error, expected", [
+    (None, None, [7]),                       # hali hech narsa qadalmagan
+    (SimpleNamespace(message_id=3), None, []),  # oldin qadalgan: qayta qadalmaydi
+    (None, TimedOut(), []),                  # Telegram xatosi /start ni buzmaydi
+])
+def test_start_pins_only_when_nothing_is_pinned(pinned, error, expected):
+    pins = []
+
+    class Bot:
+        async def get_chat(self, chat_id):
+            if error:
+                raise error
+            return SimpleNamespace(pinned_message=pinned)
+
+        async def pin_chat_message(self, chat_id, message_id, **kw):
+            pins.append(message_id)
+
+    _run(start_mod._pin_once(Bot(), 500, 7))
+    assert pins == expected

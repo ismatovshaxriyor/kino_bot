@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import BadRequest, Forbidden
+from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from database import User
@@ -53,6 +53,17 @@ def _start_caption(first_name: str, created: bool) -> str:
         "🔎 Kino izlash uchun pastdagi tugmadan foydalaning.\n"
         "🎯 Yoki kino kodini chatga yuboring."
     )
+
+
+async def _pin_once(bot, chat_id: int, message_id: int):
+    """Salomlashuv xabarini faqat chatda hali qadalgan xabar bo'lmasa qadaydi (har /start da qayta qadalmasin)."""
+    try:
+        if (await bot.get_chat(chat_id)).pinned_message:
+            return
+        await bot.pin_chat_message(chat_id=chat_id, message_id=message_id, disable_notification=True)
+    except TelegramError:
+        # Qadash ikkinchi darajali: xato bo'lsa ham menyu yuborilishi kerak
+        pass
 
 
 async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -107,15 +118,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             welcome_message = await update.message.reply_text(caption, parse_mode="HTML")
 
         if welcome_message:
-            try:
-                await context.bot.pin_chat_message(
-                    chat_id=update.effective_chat.id,
-                    message_id=welcome_message.message_id,
-                    disable_notification=True,
-                )
-            except (BadRequest, Forbidden):
-                # Private chats or missing pin permissions.
-                pass
+            await _pin_once(context.bot, telegram_id, welcome_message.message_id)
 
         await update.message.reply_text("👇 Menyu:", reply_markup=await get_user_keyboard(telegram_id))
 
