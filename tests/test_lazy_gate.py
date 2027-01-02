@@ -32,6 +32,25 @@ class _Bot:
 
     async def send_message(self, **kw):
         self.sent.append(kw)
+        return SimpleNamespace(message_id=len(self.sent))
+
+    async def get_chat(self, chat_id):
+        return SimpleNamespace(pinned_message=True)
+
+
+class _Redis:
+    """SET NX ning xotiradagi nusxasi."""
+    def __init__(self, broken=False):
+        self.keys, self.broken = set(), broken
+
+    async def set(self, key, value, nx=False, ex=None):
+        if self.broken:
+            raise ConnectionError
+        assert nx and ex
+        if key in self.keys:
+            return None
+        self.keys.add(key)
+        return True
 
 
 class _Message:
@@ -184,14 +203,24 @@ def test_plain_start_after_blocked_movie_shows_menu_not_gate(gate, monkeypatch):
     monkeypatch.setattr(start_mod, "_send_start_photo", no_photo)
     monkeypatch.setattr(start_mod, "get_user_keyboard", keyboard)
     monkeypatch.setattr(inline_mod, "find_movie_by_arg", find)
+    monkeypatch.setattr(start_mod, "r", _Redis())
     ctx, upd = _ctx(), _update()
     upd.effective_chat = SimpleNamespace(id=500, first_name="Ali", last_name=None, username=None)
     _run(decorators.ensure_channel_access(upd, ctx, resume="41"))
     ctx.bot.sent.clear()
 
     _run(start_mod.start_handler(upd, ctx))
-    assert ctx.bot.sent == [], "/start yana obuna so'radi"
-    assert any("Menyu" in r for r in upd.message.replies)
+    texts = [m["text"] for m in ctx.bot.sent]
+    assert len(texts) == 2 and "Qaytganingizdan" in texts[0] and "Menyu" in texts[1], "/start yana obuna so'radi"
+    assert all(m["direct"] for m in ctx.bot.sent), "menyu navbatga tushsa rasmdan ajralib qoladi"
+
+    _run(start_mod.start_handler(upd, ctx))
+    assert len(ctx.bot.sent) == 2, "ketma-ket /start ga qayta javob berildi"
+
+
+def test_start_still_answers_when_redis_is_down(monkeypatch):
+    monkeypatch.setattr(start_mod, "r", _Redis(broken=True))
+    assert _run(start_mod._is_repeated_start(500)) is False
 
 
 def test_check_button_tells_unregistered_user_to_press_start(gate, monkeypatch):
